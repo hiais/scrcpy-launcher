@@ -11,7 +11,7 @@ A lightweight, **zero-dependency** Windows desktop launcher for **[scrcpy](https
 
 Built purely with native Windows PowerShell 5.1 + WinForms. Portable ZIP comes with official `scrcpy` & `adb` pre-bundled — extract and double-click to run.
 
-![scrcpy-launcher demo](docs/images/demo.gif)
+![scrcpy-launcher demo](docs/images/demo-en.gif)
 
 ---
 

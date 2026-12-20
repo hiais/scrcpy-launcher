@@ -81,6 +81,8 @@
 - **全局热键**：`Ctrl+Alt+L` 随时呼出或隐藏选择器窗口。
 - **无线投屏**：插 USB 后在左栏「无线」行点击「开启无线」（或右键选择），自动读取手机局域网 IP 并开启 `adb tcpip 5555`。
 
+> **无线 ADB 安全提示**：`adb tcpip 5555` 会在局域网暴露传统 ADB TCP 端口（依赖 ADB RSA 配对认证，但流量不走 TLS 加密）。请仅在可信局域网中开启，优先使用 Android 11+ 无线调试，并在使用完毕后关闭无线调试。
+
 ---
 
 ## config.json 配置说明
@@ -134,9 +136,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1
 ```
 
+欢迎贡献代码，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+
 ---
 
 ## 开源协议
 
 - 本项目源码采用 [MIT License](LICENSE)。
-- 便携发布包中附带的官方 `scrcpy`（含 `adb`、FFmpeg、`libusb`、`SDL3`）遵循各自开源协议，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 便携发布包中附带的官方 `scrcpy`（含 `adb`、FFmpeg、`libusb`、`SDL3`）遵循各自开源协议，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。完整许可文本位于仓库 `licenses/`，并随便携包一并分发。

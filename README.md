@@ -79,6 +79,8 @@ Built purely with native Windows PowerShell 5.1 + WinForms. Portable ZIP comes w
 - **Global Hotkey**: `Ctrl+Alt+L` toggles the launcher window from anywhere.
 - **Wireless Setup**: Connect via USB once, then click **Enable Wi-Fi** on the left **Wi-Fi** row to auto-detect LAN IP and enable `tcpip 5555`.
 
+> **Wireless ADB security note**: `adb tcpip 5555` exposes a legacy ADB TCP port on your local network (ADB RSA pairing still applies, but the traffic is not TLS-encrypted). Enable it only on a trusted LAN, prefer Android 11+ wireless debugging when available, and turn wireless debugging off when you are done.
+
 ---
 
 ## Configuration (`config.json`)
@@ -135,9 +137,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\doctor.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1
 ```
 
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security issues privately as described in [SECURITY.md](SECURITY.md).
+
 ---
 
 ## License
 
 - Source code is licensed under the [MIT License](LICENSE).
-- Portable release packages bundle official `scrcpy` (including `adb`, FFmpeg, `libusb`, and `SDL3`) under their respective open-source licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Portable release packages bundle official `scrcpy` (including `adb`, FFmpeg, `libusb`, and `SDL3`) under their respective open-source licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Full license texts are included under `licenses/` and bundled in portable archives.

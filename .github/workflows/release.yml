@@ -17,6 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
     outputs:
       version: ${{ steps.ver.outputs.version }}
     steps:
@@ -34,7 +35,16 @@ jobs:
 
       - name: Verify tag matches VERSION and CHANGELOG
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-version.ps1
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if ($env:REF_TYPE -eq 'tag') {
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-version.ps1 -Tag $env:REF_NAME
+          } else {
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-version.ps1
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run unit tests
         shell: powershell
@@ -74,8 +84,9 @@ jobs:
 
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

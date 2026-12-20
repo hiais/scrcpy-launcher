@@ -1,14 +1,11 @@
 ﻿#requires -Version 5.1
-# 共享校验：VERSION 格式、CHANGELOG 版本标题，以及（在 GitHub tag 上下文或传入 -Tag 时）tag 一致性。
-# 供 CI / Release 工作流与 verify.ps1 调用。
+# 共享校验：VERSION 格式、CHANGELOG 版本标题，以及传入 -Tag 时的 tag 一致性。
+# 供 CI / Release 工作流与 verify.ps1 调用；tag 校验需由调用方显式传入 -Tag。
 param(
     [string]$Tag = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $Tag -and $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME) {
-    $Tag = [string]$env:GITHUB_REF_NAME
-}
 
 $verFile = Join-Path $root 'VERSION'
 $clFile = Join-Path $root 'CHANGELOG.md'

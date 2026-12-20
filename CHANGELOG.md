@@ -14,6 +14,7 @@
 - CI 校验：BOM/语法检查抽成共享脚本 `scripts/check-syntax.ps1` 供 CI 与 Release 复用；CI 新增固定版本且校验 SHA256 的 actionlint 检查 workflow。
 - Release 加固：workflow 拆分为 `build`（`contents: read`）与 `publish`（仅 tag 时 `contents: write`）两个 job，发布 job 不执行仓库代码；CI 与 Release 共用 `scripts/run-actionlint.ps1` 与 `scripts/smoke-package.ps1`；修正 `GITHUB_OUTPUT` 为无 BOM UTF-8 写入。
 - CI 校验：VERSION/CHANGELOG/tag 校验抽成共享脚本 `scripts/check-version.ps1`；`publish` job 移除多余的 `actions: read`；打包冒烟补充缺少 `licenses/`、`docs\images/`、`THIRD_PARTY_NOTICES.md` 时的 fail-closed 负向用例。
+- CI 稳定性：CI 增加 `concurrency` 取消旧运行并设置 `timeout-minutes`；Release 的 `build`/`publish` 设置超时；Release 显式向 `check-version.ps1` 传 `-Tag`，`publish` 仅在 push tag 时运行。
 
 ## [0.5.1] - 2026-12-20
 

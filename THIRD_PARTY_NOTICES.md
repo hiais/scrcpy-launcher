@@ -2,18 +2,20 @@
 
 This project's own source code is licensed under the MIT License (see [LICENSE](LICENSE)).
 
-Pre-built portable release archives (`scrcpy-launcher-v*-win64.zip`) bundle the official Windows release of **scrcpy** (including `adb` and its runtime libraries) in `bin/scrcpy/` for out-of-the-box convenience:
+Pre-built portable release archives (`scrcpy-launcher-v*-win64.zip`) bundle the official Windows release of **scrcpy** (including `adb` and its runtime libraries) in `bin/scrcpy/` for out-of-the-box convenience. Full license texts are included in this repository under `licenses/` and are bundled into portable packages as well:
 
 - **scrcpy** (`scrcpy.exe`, `scrcpy-server`) — https://github.com/Genymobile/scrcpy
   - Copyright (C) 2018 Genymobile / Romain Vimont
-  - Licensed under the Apache License, Version 2.0 (`bin/scrcpy/LICENSE.txt` in portable packages).
+  - Licensed under the Apache License, Version 2.0 (`bin/scrcpy/LICENSE.txt` in portable packages, and [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)).
 - **Android Debug Bridge (adb)** (`adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`) — included with the official scrcpy Windows build (Android SDK Platform-Tools)
-  - Licensed under the Apache License, Version 2.0.
+  - Licensed under the Apache License, Version 2.0 ([licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)).
 - **FFmpeg** (`avcodec-*.dll`, `avformat-*.dll`, `avutil-*.dll`, `swresample-*.dll`) — https://ffmpeg.org/
-  - Licensed under the GNU Lesser General Public License (LGPL) version 2.1 or later.
-  - Redistributed unmodified as shared libraries from the official scrcpy Windows build; corresponding source and build scripts are available from FFmpeg and https://github.com/Genymobile/scrcpy.
+  - Licensed under the GNU Lesser General Public License (LGPL) version 2.1 or later ([licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt)).
+  - Redistributed unmodified as shared libraries from the official scrcpy Windows build. Corresponding FFmpeg source code is available at https://github.com/FFmpeg/FFmpeg, and the scrcpy build scripts/release packaging are available at https://github.com/Genymobile/scrcpy.
 - **libusb** (`libusb-1.0.dll`) — https://libusb.info/ (https://github.com/libusb/libusb)
-  - Licensed under the GNU Lesser General Public License (LGPL) version 2.1 or later.
-  - Redistributed unmodified as a shared library from the official scrcpy Windows build.
+  - Licensed under the GNU Lesser General Public License (LGPL) version 2.1 or later ([licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt)).
+  - Redistributed unmodified as a shared library from the official scrcpy Windows build. Corresponding source code is available at https://github.com/libusb/libusb.
 - **SDL3** (`SDL3.dll`) — https://libsdl.org/ (https://github.com/libsdl-org/SDL)
-  - Licensed under the zlib License.
+  - Licensed under the zlib License ([licenses/zlib.txt](licenses/zlib.txt)).
+
+The license texts under `licenses/` are included for convenience; the upstream projects' own licenses govern. If you redistribute a portable package, keep `THIRD_PARTY_NOTICES.md`, `LICENSE`, and the `licenses/` directory together with it.

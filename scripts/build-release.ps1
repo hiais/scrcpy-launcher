@@ -66,6 +66,11 @@ try {
         New-Item -ItemType Directory -Path $pkgDocs -Force | Out-Null
         Copy-Item -LiteralPath $docsImages -Destination $pkgDocs -Recurse -Force
     }
+    # 第三方完整许可文本一并打包，满足 Apache-2.0 / LGPL-2.1 / zlib 分发要求
+    $licensesSrc = Join-Path $root 'licenses'
+    if (Test-Path -LiteralPath $licensesSrc) {
+        Copy-Item -LiteralPath $licensesSrc -Destination $pkgRoot -Recurse -Force
+    }
     foreach ($rf in @('install-shortcuts.cmd', 'config.example.json', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'THIRD_PARTY_NOTICES.md')) {
         $srcRf = Join-Path $root $rf
         if (Test-Path -LiteralPath $srcRf) {

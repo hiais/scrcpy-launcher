@@ -2,7 +2,7 @@
 
 格式参考 Keep a Changelog；仓库根目录 `VERSION` 为当前版本号。发布流程：更新 `VERSION` → 在下方新建同名标题 `## [x.y.z] - YYYY-MM-DD` → 提交后打 `vX.Y.Z` tag。`scripts\verify.ps1` 会校验两者一致。
 
-## [未发布]
+## [0.5.1] - 2026-12-20
 
 ### 新增
 - 中英文双语界面：`config.json` 与 `config.example.json` 新增可选字段 `language`（默认 `"auto"`，自动跟随 Windows 系统语言，`zh-*` 显示中文，其余显示英文；也支持强制 `"zh"` / `"en"`）；托盘右键新增「语言 / Language」子菜单，选中后原子写回配置并实时刷新选择器与悬浮顶栏；`core.ps1` 维护完整词典与 `Get-UiText` / `Resolve-UiLanguage` / `Set-LanguageInConfig` 并补充双向覆盖、占位符对齐与托盘长度单元测试；按钮与徽标支持按英文文案宽度自适应；新增英文界面预览图 `docs/images/chooser-en.png` 并更新英文主 `README.md`。

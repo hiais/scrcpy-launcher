@@ -12,11 +12,13 @@ on:
         default: '5.1'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-release:
+  build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -25,6 +27,10 @@ jobs:
       - name: Check PowerShell syntax and UTF-8 BOM
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-syntax.ps1
+
+      - name: Lint GitHub Actions workflows (actionlint)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-actionlint.ps1
 
       - name: Verify tag matches VERSION and CHANGELOG
         shell: powershell
@@ -51,6 +57,10 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
 
+      - name: Smoke test portable release packaging
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke-package.ps1
+
       - name: Resolve version
         id: ver
         shell: powershell
@@ -59,7 +69,7 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(.+)$') {
             $v = $Matches[1]
           }
-          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, ("version={0}`n" -f $v), (New-Object System.Text.UTF8Encoding($false)))
           Write-Output "Release version: $v"
 
       - name: Build portable ZIP
@@ -79,8 +89,21 @@ jobs:
             dist/*.zip
             dist/*.sha256
 
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: scrcpy-launcher-v${{ needs.build.outputs.version }}-win64
+          path: dist
+
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           generate_release_notes: true

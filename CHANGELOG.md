@@ -12,6 +12,7 @@
 - 开源合规与社区文件：仓库与便携包新增 `licenses/`（Apache-2.0 / LGPL-2.1 / SDL3 zlib 全文）并更新 `THIRD_PARTY_NOTICES.md`；GitHub Actions 固定到 commit SHA；新增 `SECURITY.md`、`CONTRIBUTING.md`、PR 模板与 `dependabot.yml`；README 与无线开启确认/提示补充 ADB 5555 仅限可信局域网的安全说明。
 - 发布资料加固：缩短无线开启内联提示并让内联提示条按字体行高动态支持两行与完整 tooltip；`-ScrcpyVersion` 增加格式校验；便携包构建对脚本、文档图片、许可目录和根文件全部 fail-closed；workflow checkout 关闭凭据持久化，release 构建前校验 BOM/语法与 VERSION 格式；`SECURITY.md` 支持版本改为 latest release on `main`；`THIRD_PARTY_NOTICES.md` 补充 scrcpy 5.1 捆绑的 FFmpeg/libusb/SDL3 版本信息。
 - CI 校验：BOM/语法检查抽成共享脚本 `scripts/check-syntax.ps1` 供 CI 与 Release 复用；CI 新增固定版本且校验 SHA256 的 actionlint 检查 workflow。
+- Release 加固：workflow 拆分为 `build`（`contents: read`）与 `publish`（仅 tag 时 `contents: write`）两个 job，发布 job 不执行仓库代码；CI 与 Release 共用 `scripts/run-actionlint.ps1` 与 `scripts/smoke-package.ps1`；修正 `GITHUB_OUTPUT` 为无 BOM UTF-8 写入。
 
 ## [0.5.1] - 2026-12-20
 

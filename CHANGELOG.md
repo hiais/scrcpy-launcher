@@ -13,6 +13,7 @@
 - 发布资料加固：缩短无线开启内联提示并让内联提示条按字体行高动态支持两行与完整 tooltip；`-ScrcpyVersion` 增加格式校验；便携包构建对脚本、文档图片、许可目录和根文件全部 fail-closed；workflow checkout 关闭凭据持久化，release 构建前校验 BOM/语法与 VERSION 格式；`SECURITY.md` 支持版本改为 latest release on `main`；`THIRD_PARTY_NOTICES.md` 补充 scrcpy 5.1 捆绑的 FFmpeg/libusb/SDL3 版本信息。
 - CI 校验：BOM/语法检查抽成共享脚本 `scripts/check-syntax.ps1` 供 CI 与 Release 复用；CI 新增固定版本且校验 SHA256 的 actionlint 检查 workflow。
 - Release 加固：workflow 拆分为 `build`（`contents: read`）与 `publish`（仅 tag 时 `contents: write`）两个 job，发布 job 不执行仓库代码；CI 与 Release 共用 `scripts/run-actionlint.ps1` 与 `scripts/smoke-package.ps1`；修正 `GITHUB_OUTPUT` 为无 BOM UTF-8 写入。
+- CI 校验：VERSION/CHANGELOG/tag 校验抽成共享脚本 `scripts/check-version.ps1`；`publish` job 移除多余的 `actions: read`；打包冒烟补充缺少 `licenses/`、`docs\images/`、`THIRD_PARTY_NOTICES.md` 时的 fail-closed 负向用例。
 
 ## [0.5.1] - 2026-12-20
 

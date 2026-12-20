@@ -27,18 +27,7 @@ jobs:
 
       - name: Check VERSION and CHANGELOG consistency
         shell: powershell
-        run: |
-          $ver = (Get-Content -LiteralPath VERSION -Raw -Encoding UTF8).Trim()
-          if ($ver -notmatch '^\d+\.\d+\.\d+$') {
-            Write-Error ("Invalid VERSION format: [$ver] (expected x.y.z)")
-            exit 1
-          }
-          $cl = Get-Content -LiteralPath CHANGELOG.md -Raw -Encoding UTF8
-          if ($cl -notmatch ('(?m)^##\s+\[' + [regex]::Escape($ver) + '\]')) {
-            Write-Error ("CHANGELOG.md is missing heading: ## [$ver]")
-            exit 1
-          }
-          Write-Output "OK: VERSION $ver matches CHANGELOG.md."
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-version.ps1
 
       - name: Run unit tests
         shell: powershell

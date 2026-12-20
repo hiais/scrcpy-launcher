@@ -78,6 +78,44 @@ try {
         if ($names -notcontains $req) { throw "Missing required entry in ZIP: $req" }
     }
     Write-Output ("OK: Portable ZIP smoke test passed (" + $names.Count + " entries).")
+
+    # 负向冒烟：在隔离的临时仓库副本中移除必需资源，build-release 必须失败（fail-closed）
+    $negBase = Join-Path $tmpRoot 'neg-base'
+    New-Item -ItemType Directory -Path (Join-Path $negBase 'scripts') -Force | Out-Null
+    foreach ($d in @('src', 'assets', 'docs', 'licenses')) {
+        Copy-Item -LiteralPath (Join-Path $root $d) -Destination (Join-Path $negBase $d) -Recurse -Force
+    }
+    foreach ($sf in @('build-release.ps1', 'install-shortcuts.ps1', 'doctor.ps1', 'launch.vbs')) {
+        Copy-Item -LiteralPath (Join-Path $root ('scripts\' + $sf)) -Destination (Join-Path $negBase ('scripts\' + $sf)) -Force
+    }
+    foreach ($rf in @('install-shortcuts.cmd', 'config.example.json', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'THIRD_PARTY_NOTICES.md')) {
+        Copy-Item -LiteralPath (Join-Path $root $rf) -Destination (Join-Path $negBase $rf) -Force
+    }
+    $negCases = @(
+        @{ Name = 'licenses'; Remove = 'licenses'; Expect = '缺少 licenses 目录' },
+        @{ Name = 'docs-images'; Remove = 'docs\images'; Expect = '缺少 docs\images 目录' },
+        @{ Name = 'notices'; Remove = 'THIRD_PARTY_NOTICES.md'; Expect = '缺少发布所需文件: THIRD_PARTY_NOTICES.md' }
+    )
+    $oldEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        foreach ($case in $negCases) {
+            $caseRoot = Join-Path $tmpRoot ('neg-' + $case.Name)
+            $caseOut = Join-Path $tmpRoot ('neg-out-' + $case.Name)
+            Copy-Item -LiteralPath $negBase -Destination $caseRoot -Recurse -Force
+            New-Item -ItemType Directory -Path $caseOut -Force | Out-Null
+            Remove-Item -LiteralPath (Join-Path $caseRoot $case.Remove) -Recurse -Force
+            $caseBuild = Join-Path $caseRoot 'scripts\build-release.ps1'
+            $caseLog = (& powershell -NoProfile -ExecutionPolicy Bypass -File $caseBuild -ScrcpyZip $mockZip -OutputDir $caseOut 2>&1 | Out-String)
+            $caseCode = $LASTEXITCODE
+            if ($caseCode -eq 0 -or $caseLog -notmatch [regex]::Escape($case.Expect)) {
+                throw "Fail-closed case '$($case.Name)' did not fail as expected (exit=$caseCode): $caseLog"
+            }
+        }
+    } finally {
+        $ErrorActionPreference = $oldEap
+    }
+    Write-Output ("OK: fail-closed packaging checks passed (" + $negCases.Count + " cases).")
 } finally {
     if (Test-Path -LiteralPath $tmpRoot) {
         Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue

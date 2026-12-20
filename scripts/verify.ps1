@@ -42,27 +42,15 @@ if ($wfFiles.Count -eq 0) {
 }
 
 Write-Output '=== verify: 2/4 版本与 CHANGELOG 一致 ==='
-$versionFile = Join-Path $root 'VERSION'
-$changelogFile = Join-Path $root 'CHANGELOG.md'
-if (-not (Test-Path -LiteralPath $versionFile)) {
-    Write-Output '[FAIL] 缺少 VERSION'
-    $failed++
-} elseif (-not (Test-Path -LiteralPath $changelogFile)) {
-    Write-Output '[FAIL] 缺少 CHANGELOG.md'
+$versionScript = Join-Path $PSScriptRoot 'check-version.ps1'
+if (-not (Test-Path -LiteralPath $versionScript -PathType Leaf)) {
+    Write-Output '[FAIL] 缺少 scripts\check-version.ps1'
     $failed++
 } else {
-    $ver = ([System.IO.File]::ReadAllText($versionFile, [System.Text.Encoding]::UTF8)).Trim()
-    if ($ver -notmatch '^\d+\.\d+\.\d+$') {
-        Write-Output ("[FAIL] VERSION 格式非法: [{0}]（应为 x.y.z）" -f $ver)
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $versionScript
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output '[FAIL] 版本/CHANGELOG 校验未通过（scripts\check-version.ps1）'
         $failed++
-    } else {
-        $cl = [System.IO.File]::ReadAllText($changelogFile, [System.Text.Encoding]::UTF8)
-        if ($cl -match ('(?m)^##\s+\[' + [regex]::Escape($ver) + '\]')) {
-            Write-Output ("[OK  ] VERSION {0} 已在 CHANGELOG 中登记" -f $ver)
-        } else {
-            Write-Output ("[FAIL] CHANGELOG 未找到 ## [{0}] 标题（发布时把 [未发布] 改为版本号）" -f $ver)
-            $failed++
-        }
     }
 }
 

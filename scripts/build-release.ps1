@@ -208,6 +208,7 @@ public static class PortableLauncher {
         wifiVideoBuffer  = 40
         videoCodec       = ''
         screenOffTimeout = 3600
+        language         = 'auto'
     }
     $cfgJson = ($portableCfg | ConvertTo-Json -Depth 6) + "`r`n"
     [System.IO.File]::WriteAllText((Join-Path $pkgRoot 'config.json'), $cfgJson, (New-Object System.Text.UTF8Encoding($false)))

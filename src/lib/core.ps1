@@ -116,6 +116,7 @@ function Get-DefaultAppConfig {
         VideoCodec       = ''
         WifiVideoBuffer  = 40
         ScreenOffTimeout = 3600
+        Language         = 'auto'
         Loaded           = $false
         Error            = ''
     }
@@ -167,6 +168,10 @@ function ConvertTo-AppConfig {
             $sot = [int]$Object.screenOffTimeout
             if ($sot -ge 0 -and $sot -le 86400) { $conf.ScreenOffTimeout = $sot }
         } catch {}
+    }
+    if ($null -ne $Object.language) {
+        $lg = ([string]$Object.language).Trim().ToLower()
+        if ($lg -in @('auto', 'zh', 'en')) { $conf.Language = $lg }
     }
     $conf.Loaded = $true
     return $conf
@@ -321,6 +326,7 @@ function Initialize-AppConfigIfMissing {
             wifiVideoBuffer  = 40
             videoCodec       = ''
             screenOffTimeout = 3600
+            language         = 'auto'
         }
         $json = ($obj | ConvertTo-Json -Depth 6) + "`r`n"
         $tmp = $ConfigFile + '.' + $PID + '.tmp'
@@ -411,11 +417,358 @@ function Set-TcpipInConfig {
 }
 
 function Get-StreamPresetList {
+    param([string]$Lang = 'zh')
+    if ($Lang -eq 'en') {
+        return @(
+            [pscustomobject]@{ Id = 'smooth'; Label = 'Smooth Video (60fps · H265 · 180ms)'; MaxFps = 60; VideoCodec = 'h265'; WifiVideoBuffer = 180 }
+            [pscustomobject]@{ Id = 'low-latency'; Label = 'Low Latency (60fps · H264 · 40ms)'; MaxFps = 60; VideoCodec = ''; WifiVideoBuffer = 40 }
+            [pscustomobject]@{ Id = 'eco'; Label = 'Bandwidth Saver (30fps · H265 · 180ms)'; MaxFps = 30; VideoCodec = 'h265'; WifiVideoBuffer = 180 }
+        )
+    }
     return @(
         [pscustomobject]@{ Id = 'smooth'; Label = '流畅看剧 (60fps · H265 · 180ms)'; MaxFps = 60; VideoCodec = 'h265'; WifiVideoBuffer = 180 }
         [pscustomobject]@{ Id = 'low-latency'; Label = '低延迟 (60fps · H264 · 40ms)'; MaxFps = 60; VideoCodec = ''; WifiVideoBuffer = 40 }
         [pscustomobject]@{ Id = 'eco'; Label = '省流稳连 (30fps · H265 · 180ms)'; MaxFps = 30; VideoCodec = 'h265'; WifiVideoBuffer = 180 }
     )
+}
+
+function Resolve-UiLanguage {
+    param(
+        [string]$ConfiguredLanguage = 'auto',
+        [string]$CultureName = ''
+    )
+    $lg = if ($ConfiguredLanguage) { $ConfiguredLanguage.Trim().ToLower() } else { 'auto' }
+    if ($lg -eq 'zh' -or $lg -eq 'en') { return $lg }
+    $cn = $CultureName
+    if (-not $cn) {
+        try { $cn = [System.Globalization.CultureInfo]::CurrentUICulture.Name } catch { $cn = '' }
+    }
+    if ($cn -and $cn.Trim().ToLower().StartsWith('zh')) { return 'zh' }
+    return 'en'
+}
+
+function Set-LanguageInConfig {
+    param(
+        [string]$ConfigFile,
+        [Parameter(Mandatory = $true)][string]$Language
+    )
+    $lg = $Language.Trim().ToLower()
+    if ($lg -notin @('auto', 'zh', 'en')) {
+        throw "语言选项不合法（仅支持 auto/zh/en）: [$Language]"
+    }
+    Invoke-WithNamedMutex -Name 'scrcpy-launcher-config' -Body {
+        $raw = [System.IO.File]::ReadAllText($ConfigFile, [System.Text.Encoding]::UTF8)
+        $obj = $raw | ConvertFrom-Json
+        if ($null -eq $obj) { throw "配置文件为空: $ConfigFile" }
+        $obj | Add-Member -NotePropertyName language -NotePropertyValue $lg -Force
+        $json = ($obj | ConvertTo-Json -Depth 6) + "`r`n"
+        $tmp = $ConfigFile + '.' + $PID + '.tmp'
+        [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $tmp -Destination $ConfigFile -Force
+    }
+}
+
+function Get-UiTextTable {
+    return @{
+        zh = @{
+            'sec.devices'           = '设备'
+            'sec.sessions'          = '进行中的投屏 ({0})'
+            'sec.fullscreen'        = '整屏投屏'
+            'sec.pinned'            = '置顶'
+            'sec.recent'            = '最近使用'
+            'dev.wifi'              = '无线'
+            'dev.connected'         = '已连接'
+            'dev.disconnected'      = '未连接'
+            'dev.usb_none'          = '未检测到设备'
+            'dev.enable_wifi'       = '开启无线'
+            'dev.reconnect'         = '重连'
+            'btn.reconnect'         = '重连'
+            'btn.close'             = '关闭'
+            'btn.full_usb'          = 'USB 整屏'
+            'btn.full_wifi'         = '无线整屏'
+            'btn.open_row'          = ('打开 ' + [char]0x21B5)
+            'btn.reconnect_row'     = ('重连 ' + [char]0x21B5)
+            'badge.running'         = '投屏中'
+            'count.suffix'          = ' 次'
+            'sess.empty'            = '暂无进行中的投屏会话'
+            'sess.usb_title'        = 'USB 整屏'
+            'sess.wifi_title'       = '无线整屏'
+            'sess.default_title'    = '投屏'
+            'sess.audio_on'         = '有声'
+            'sess.audio_muted'      = '静音'
+            'win.usb_title'         = '手机投屏 USB'
+            'win.wifi_title'        = '手机投屏 无线'
+            'mode.normal'           = '普通窗口'
+            'mode.compact'          = '精简悬浮'
+            'mode.top'              = '置顶窗口'
+            'search.placeholder'    = '搜索应用或包名'
+            'search.clear_tip'      = '清除搜索 (Esc)'
+            'empty.no_match_title'  = '没有匹配的应用'
+            'empty.no_match_hint'   = '换个关键词试试，或清除搜索查看全部应用'
+            'empty.clear_action'    = '清除搜索'
+            'empty.no_apps_title'   = '暂无应用'
+            'empty.no_apps_hint'    = '连接手机后点击右上角刷新按钮重试'
+            'foot.total'            = '共 {0} 个应用'
+            'foot.shown'            = '显示 {0} 个'
+            'foot.cache'            = '缓存 {0}'
+            'foot.opened'           = '已打开：{0}'
+            'foot.reconnected'      = '已重连：{0}'
+            'foot.closed_sess'      = '已关闭选中的投屏会话'
+            'foot.close_fail'       = '关闭投屏失败，请稍后重试'
+            'foot.refreshing'       = '正在后台更新…'
+            'foot.refresh_fail'     = '刷新启动失败 · 点击右上角刷新按钮重试'
+            'foot.refresh_abort'    = '刷新已中断 · 点击右上角刷新按钮重试'
+            'foot.updated'          = '已更新'
+            'foot.uptodate'         = '已是最新'
+            'foot.no_app_list'      = '手机未返回应用列表 · 点击右上角刷新按钮重试'
+            'foot.offline'          = '未连接手机 · 检查 USB 或无线调试后点击右上角刷新按钮'
+            'banner.offline_cache'  = '未连接手机 · 显示上次缓存，点击右上角刷新按钮重试'
+            'tip.refresh_busy'      = '正在后台更新应用列表…'
+            'tip.refresh_idle'      = '刷新应用列表：重新读取手机应用和常用排序'
+            'tip.reconn_default'    = '重连选中的投屏会话（按当前置顶/精简设置）'
+            'tip.close_default'     = '关闭选中的投屏会话（仅本启动器记录的窗口）'
+            'tip.reconn_sel'        = "重新连接：{0}`r`n按当前设置（{1}）关闭该窗口并重连"
+            'tip.close_sel'         = "关闭选中会话：{0}`r`n仅关闭本启动器记录的该投屏窗口"
+            'tip.wifi_default'      = '右键管理无线连接（从 USB 一键开启 5555 / 重连 / 断开）'
+            'tip.wifi_online'       = '无线已连接 ({0}) · 右键可重连或断开'
+            'tip.wifi_enable'       = '左键从 USB 一键开启无线 (5555) · 右键更多无线操作'
+            'tip.wifi_retry'        = '左键重连无线（自动尝试 5555 与手机无线调试 mDNS）· 右键更多操作'
+            'tip.full_usb_ok'       = '使用 USB 设备整屏投屏'
+            'tip.full_usb_no'       = '未检测到 USB 设备：请插好数据线并在手机上允许 USB 调试，然后点右上角刷新按钮重试'
+            'tip.full_wifi_ok'      = '使用无线设备 {0} 整屏投屏'
+            'tip.full_wifi_no'      = '无线设备未连接：请开启手机「无线调试」（同 Wi-Fi 自动发现），或插 USB 后点上方「开启无线」'
+            'menu.pin'              = '置顶「{0}」'
+            'menu.unpin'            = '取消置顶「{0}」'
+            'menu.copy_pkg'         = '复制包名'
+            'menu.usb_to_wifi'      = '从 USB 一键开启无线 (5555)'
+            'menu.retry_wifi'       = '重新连接无线（含 mDNS 自动发现）'
+            'menu.disc_wifi'        = '断开无线 ({0})'
+            'tray.idle'             = 'scrcpy-launcher · 选择应用投屏 (Ctrl+Alt+L)'
+            'tray.active'           = 'scrcpy-launcher · {0} 个投屏中 (Ctrl+Alt+L)'
+            'tray.show'             = '显示选择器 (Ctrl+Alt+L)'
+            'tray.open_config'      = '打开配置文件 (config.json)'
+            'tray.open_shots'       = '打开截屏目录'
+            'tray.open_log'         = '打开运行日志'
+            'tray.language'         = '语言 / Language'
+            'tray.lang_auto'        = '跟随系统 (Auto)'
+            'tray.lang_zh'          = '简体中文'
+            'tray.lang_en'          = 'English'
+            'tray.exit'             = '退出（保留投屏）'
+            'tray.focus'            = '置前窗口'
+            'tray.reconnect'        = '重连'
+            'tray.close'            = '关闭'
+            'tray.close_all'        = '关闭全部投屏 ({0})'
+            'ov.drag_tip'           = '按住拖动投屏窗口'
+            'ov.pin_locked'         = '精简模式下已自动置顶'
+            'ov.pin_on'             = '取消置顶'
+            'ov.pin_off'            = '置顶'
+            'ov.compact_on'         = '恢复普通窗口（保持当前画面大小与位置）'
+            'ov.compact_off'        = '精简无边框（保持当前画面大小与位置）'
+            'ov.size_0'             = '窗口尺寸：原始（点击切到 960 高）'
+            'ov.size_1'             = '窗口尺寸：960 高（点击切到 1280 高）'
+            'ov.size_2'             = '窗口尺寸：1280 高（点击恢复原始）'
+            'ov.shot_tip'           = '截屏（保存到 data\screenshots 并复制到剪贴板）'
+            'ov.resize_tip'         = '按住等比缩放精简窗口'
+            'ov.shot_ok'            = '已截屏并复制到剪贴板'
+            'ov.shot_fail'          = '截屏失败，详情见 launcher.log'
+            'ov.menu_reconn'        = '重连投屏'
+            'ov.menu_quality'       = '画质档位'
+            'ov.menu_close'         = '关闭投屏'
+            'ov.custom_label'       = '当前：自定义'
+            'ov.custom_fmt'         = '当前：自定义 ({0}fps · {1} · {2}ms)'
+            'ov.no_session'         = '未找到当前投屏会话记录'
+            'ov.reconn_fail'        = '重连失败，详情见 launcher.log'
+            'ov.quality_fail'       = '保存画质档位失败，详情见 launcher.log'
+            'ov.first_hint'         = '移到投屏顶部显示顶栏；右键顶栏可重连或关闭投屏'
+            'err.launch_busy'       = '启动失败或另一个投屏正在启动，请稍后重试。（详情见 data\logs\launcher.log）'
+            'err.no_scrcpy'         = '未找到 scrcpy：{0}，请检查 config.json。'
+            'err.no_usb'            = '未检测到 USB 设备，请插好数据线并在手机上允许 USB 调试。'
+            'err.no_wifi'           = '无法连接无线设备：请开启手机「无线调试」（同 Wi-Fi 下将自动发现），或插 USB 后点左侧「开启无线」。'
+            'err.build_args'        = '构建投屏参数失败：{0}（详情见 data\logs\launcher.log）'
+            'err.old_close_fail'    = '旧投屏窗口未能关闭，已取消本次启动，请稍后重试。（详情见 data\logs\launcher.log）'
+            'err.start_fail_msg'    = '启动投屏失败：{0}（详情见 data\logs\launcher.log）'
+            'err.start_fail'        = '启动投屏失败，详情见 data\logs\launcher.log。'
+            'err.no_phone_reconn'   = '未找到手机，无法重连投屏。'
+            'err.reconn_fail'       = '重连失败：启动 scrcpy 未成功，详情见 data\logs\launcher.log。'
+            'err.no_usb_reconn'     = '未检测到 USB 设备，无法重连，请检查数据线。'
+            'err.no_wifi_reconn'    = '无法连接无线设备，无法重连（请确认手机无线调试已开启，或插 USB 点「开启无线」）。'
+            'err.save_pin'          = '保存置顶失败：{0}（本次仅在当前窗口生效）'
+            'err.save_lang'         = '保存语言设置失败：{0}（本次仅在当前窗口生效）'
+            'err.no_usb_enable'     = '未检测到 USB 设备，请先插上数据线并允许 USB 调试。'
+            'err.no_wifi_ip'        = '未获取到手机 Wi-Fi IP，请确认手机已连接到与电脑相同的 Wi-Fi。'
+            'err.tcpip_conn_fail'   = '已向手机发送 tcpip 5555，但未能连接到 {0}，请确认同网段后重试。'
+            'err.no_phone_launch'   = '未找到手机，请插上 USB 线，或确认手机与电脑在同一 Wi-Fi 且无线调试(5555)已开启。'
+            'err.wifi_timeout'      = '无线探测超时，请检查手机与电脑是否在同一 Wi-Fi。'
+            'err.wifi_no_with_usb'  = '未连上无线设备（5555 未开启且未发现无线调试）：已检测到 USB，点击左侧「开启无线」即可一键开启。'
+            'err.wifi_no_plain'     = '未连上无线设备（5555 未开启且未发现无线调试）：请开启手机「无线调试」，或插 USB 后点左侧「开启无线」。'
+            'info.enabling_wifi'    = '正在读取手机 Wi-Fi IP 并开启无线调试 (5555)…'
+            'info.wifi_enabled'     = '已开启并连接无线设备：{0}（已同步保存到 config.json）'
+            'info.wifi_connected'   = '已连接无线设备：{0}'
+            'info.wifi_retrying'    = '正在重连无线设备（自动尝试 5555 与无线调试 mDNS）…'
+            'dlg.enable_wifi_confirm' = '开启无线调试 (5555) 会短暂重启手机调试服务，将断开当前进行中的 USB 投屏会话。是否继续？'
+        }
+        en = @{
+            'sec.devices'           = 'Devices'
+            'sec.sessions'          = 'Active Mirrors ({0})'
+            'sec.fullscreen'        = 'Full Screen'
+            'sec.pinned'            = 'Pinned'
+            'sec.recent'            = 'Recent'
+            'dev.wifi'              = 'Wi-Fi'
+            'dev.connected'         = 'Online'
+            'dev.disconnected'      = 'Offline'
+            'dev.usb_none'          = 'No device detected'
+            'dev.enable_wifi'       = 'Enable Wi-Fi'
+            'dev.reconnect'         = 'Reconnect'
+            'btn.reconnect'         = 'Reconnect'
+            'btn.close'             = 'Close'
+            'btn.full_usb'          = 'USB Screen'
+            'btn.full_wifi'         = 'Wi-Fi Screen'
+            'btn.open_row'          = ('Open ' + [char]0x21B5)
+            'btn.reconnect_row'     = ('Reconnect ' + [char]0x21B5)
+            'badge.running'         = 'Live'
+            'count.suffix'          = 'x'
+            'sess.empty'            = 'No active mirror sessions'
+            'sess.usb_title'        = 'USB Screen'
+            'sess.wifi_title'       = 'Wi-Fi Screen'
+            'sess.default_title'    = 'Mirror'
+            'sess.audio_on'         = 'Audio'
+            'sess.audio_muted'      = 'Muted'
+            'win.usb_title'         = 'Phone Screen USB'
+            'win.wifi_title'        = 'Phone Screen Wi-Fi'
+            'mode.normal'           = 'Normal Window'
+            'mode.compact'          = 'Borderless PiP'
+            'mode.top'              = 'Always on Top'
+            'search.placeholder'    = 'Search apps or package name'
+            'search.clear_tip'      = 'Clear search (Esc)'
+            'empty.no_match_title'  = 'No matching apps'
+            'empty.no_match_hint'   = 'Try another keyword or clear the search filter'
+            'empty.clear_action'    = 'Clear search'
+            'empty.no_apps_title'   = 'No apps found'
+            'empty.no_apps_hint'    = 'Connect your phone and click Refresh in the top right'
+            'foot.total'            = '{0} apps'
+            'foot.shown'            = '{0} shown'
+            'foot.cache'            = 'Cached {0}'
+            'foot.opened'           = 'Opened: {0}'
+            'foot.reconnected'      = 'Reconnected: {0}'
+            'foot.closed_sess'      = 'Closed selected mirror session'
+            'foot.close_fail'       = 'Failed to close session, please try again'
+            'foot.refreshing'       = 'Refreshing in background...'
+            'foot.refresh_fail'     = 'Refresh failed · Click Refresh to retry'
+            'foot.refresh_abort'    = 'Refresh interrupted · Click Refresh to retry'
+            'foot.updated'          = 'Updated'
+            'foot.uptodate'         = 'Up to date'
+            'foot.no_app_list'      = 'Phone returned no apps · Click Refresh to retry'
+            'foot.offline'          = 'No phone connected · Check USB or Wi-Fi and click Refresh'
+            'banner.offline_cache'  = 'Phone offline · Showing cached list, click Refresh to retry'
+            'tip.refresh_busy'      = 'Refreshing app list in background...'
+            'tip.refresh_idle'      = 'Refresh app list and usage ranking from phone'
+            'tip.reconn_default'    = 'Reconnect selected session with current Top/PiP settings'
+            'tip.close_default'     = 'Close selected session (only windows managed by this launcher)'
+            'tip.reconn_sel'        = "Reconnect: {0}`r`nRestart with current mode ({1})"
+            'tip.close_sel'         = "Close session: {0}`r`nCloses only this launcher-managed window"
+            'tip.wifi_default'      = 'Right-click for Wi-Fi actions (Enable 5555 via USB / Reconnect / Disconnect)'
+            'tip.wifi_online'       = 'Wi-Fi connected ({0}) · Right-click to reconnect or disconnect'
+            'tip.wifi_enable'       = 'Left-click to enable Wi-Fi (5555) via USB · Right-click for more'
+            'tip.wifi_retry'        = 'Left-click to reconnect Wi-Fi (5555 + mDNS) · Right-click for more'
+            'tip.full_usb_ok'       = 'Mirror full phone screen via USB'
+            'tip.full_usb_no'       = 'No USB device detected: connect cable, allow USB debugging, then click Refresh'
+            'tip.full_wifi_ok'      = 'Mirror full phone screen via Wi-Fi ({0})'
+            'tip.full_wifi_no'      = 'Wi-Fi offline: enable Wireless Debugging on phone, or connect USB and click Enable Wi-Fi'
+            'menu.pin'              = 'Pin "{0}"'
+            'menu.unpin'            = 'Unpin "{0}"'
+            'menu.copy_pkg'         = 'Copy package name'
+            'menu.usb_to_wifi'      = 'Enable Wi-Fi (5555) via USB'
+            'menu.retry_wifi'       = 'Reconnect Wi-Fi (with mDNS discovery)'
+            'menu.disc_wifi'        = 'Disconnect Wi-Fi ({0})'
+            'tray.idle'             = 'scrcpy-launcher · App Picker (Ctrl+Alt+L)'
+            'tray.active'           = 'scrcpy-launcher · {0} active (Ctrl+Alt+L)'
+            'tray.show'             = 'Show Launcher (Ctrl+Alt+L)'
+            'tray.open_config'      = 'Open Config (config.json)'
+            'tray.open_shots'       = 'Open Screenshots Folder'
+            'tray.open_log'         = 'Open Log File'
+            'tray.language'         = 'Language / 语言'
+            'tray.lang_auto'        = 'Auto (System)'
+            'tray.lang_zh'          = '简体中文'
+            'tray.lang_en'          = 'English'
+            'tray.exit'             = 'Exit (Keep Mirrors)'
+            'tray.focus'            = 'Bring to Front'
+            'tray.reconnect'        = 'Reconnect'
+            'tray.close'            = 'Close'
+            'tray.close_all'        = 'Close All Mirrors ({0})'
+            'ov.drag_tip'           = 'Drag to move mirror window'
+            'ov.pin_locked'         = 'Always-on-top is locked in Borderless PiP mode'
+            'ov.pin_on'             = 'Unpin window'
+            'ov.pin_off'            = 'Pin always on top'
+            'ov.compact_on'         = 'Restore title bar (keeps size & position)'
+            'ov.compact_off'        = 'Borderless PiP mode (keeps size & position)'
+            'ov.size_0'             = 'Window size: Original (click for 960px height)'
+            'ov.size_1'             = 'Window size: 960px height (click for 1280px)'
+            'ov.size_2'             = 'Window size: 1280px height (click for Original)'
+            'ov.shot_tip'           = 'Screenshot (save to data\screenshots & copy to clipboard)'
+            'ov.resize_tip'         = 'Drag to proportionally resize window'
+            'ov.shot_ok'            = 'Screenshot saved & copied to clipboard'
+            'ov.shot_fail'          = 'Screenshot failed (see launcher.log)'
+            'ov.menu_reconn'        = 'Reconnect Mirror'
+            'ov.menu_quality'       = 'Stream Quality'
+            'ov.menu_close'         = 'Close Mirror'
+            'ov.custom_label'       = 'Current: Custom'
+            'ov.custom_fmt'         = 'Current: Custom ({0}fps · {1} · {2}ms)'
+            'ov.no_session'         = 'Active session record not found'
+            'ov.reconn_fail'        = 'Reconnect failed (see launcher.log)'
+            'ov.quality_fail'       = 'Failed to save quality preset (see launcher.log)'
+            'ov.first_hint'         = 'Hover top edge for controls; right-click bar to reconnect or close'
+            'err.launch_busy'       = 'Launch failed or another mirror is starting. Please retry (see data\logs\launcher.log).'
+            'err.no_scrcpy'         = 'scrcpy not found: {0}. Please check config.json.'
+            'err.no_usb'            = 'No USB device detected. Connect cable and allow USB debugging on your phone.'
+            'err.no_wifi'           = 'Cannot connect via Wi-Fi: enable Wireless Debugging on phone, or connect USB and click Enable Wi-Fi.'
+            'err.build_args'        = 'Failed to build launch arguments: {0} (see data\logs\launcher.log)'
+            'err.old_close_fail'    = 'Could not close previous mirror window; launch cancelled (see data\logs\launcher.log).'
+            'err.start_fail_msg'    = 'Failed to start mirror: {0} (see data\logs\launcher.log)'
+            'err.start_fail'        = 'Failed to start mirror (see data\logs\launcher.log).'
+            'err.no_phone_reconn'   = 'No phone found to reconnect.'
+            'err.reconn_fail'       = 'Reconnect failed: scrcpy did not start (see data\logs\launcher.log).'
+            'err.no_usb_reconn'     = 'No USB device detected to reconnect. Check cable.'
+            'err.no_wifi_reconn'    = 'Cannot reach Wi-Fi device to reconnect. Enable Wireless Debugging or use Enable Wi-Fi via USB.'
+            'err.save_pin'          = 'Failed to save pinned state: {0} (applied for this session only)'
+            'err.save_lang'         = 'Failed to save language setting: {0} (applied for this session only)'
+            'err.no_usb_enable'     = 'No USB device detected. Connect cable and allow USB debugging first.'
+            'err.no_wifi_ip'        = 'Could not read phone Wi-Fi IP. Ensure phone and PC are on the same Wi-Fi.'
+            'err.tcpip_conn_fail'   = 'Enabled tcpip 5555 on phone, but could not connect to {0}. Check network and retry.'
+            'err.no_phone_launch'   = 'No phone found. Connect USB or ensure Wi-Fi debugging is enabled on the same network.'
+            'err.wifi_timeout'      = 'Wi-Fi probe timed out. Check that phone and PC are on the same Wi-Fi.'
+            'err.wifi_no_with_usb'  = 'Wi-Fi device not reachable: USB detected — click Enable Wi-Fi on the left to set it up.'
+            'err.wifi_no_plain'     = 'Wi-Fi device not reachable: enable Wireless Debugging on phone, or connect USB and click Enable Wi-Fi.'
+            'info.enabling_wifi'    = 'Reading phone Wi-Fi IP and enabling tcpip 5555...'
+            'info.wifi_enabled'     = 'Wi-Fi enabled & connected: {0} (saved to config.json)'
+            'info.wifi_connected'   = 'Wi-Fi connected: {0}'
+            'info.wifi_retrying'    = 'Reconnecting Wi-Fi (trying 5555 and mDNS discovery)...'
+            'dlg.enable_wifi_confirm' = 'Enabling Wireless ADB (5555) briefly restarts adbd and will disconnect active USB mirrors. Continue?'
+        }
+    }
+}
+
+function Get-UiText {
+    param(
+        [Parameter(Mandatory = $true)][string]$Key,
+        [string]$Lang = 'zh',
+        [object[]]$FormatArgs = @()
+    )
+    if (-not $script:UiTextTableCache) {
+        $script:UiTextTableCache = Get-UiTextTable
+    }
+    $lg = if ($Lang -eq 'en') { 'en' } else { 'zh' }
+    $val = $null
+    if ($script:UiTextTableCache.ContainsKey($lg) -and $script:UiTextTableCache[$lg].ContainsKey($Key)) {
+        $val = [string]$script:UiTextTableCache[$lg][$Key]
+    } elseif ($script:UiTextTableCache['zh'].ContainsKey($Key)) {
+        $val = [string]$script:UiTextTableCache['zh'][$Key]
+    } else {
+        $val = $Key
+    }
+    if ($null -ne $FormatArgs -and @($FormatArgs).Count -gt 0) {
+        try { return ($val -f $FormatArgs) } catch { return $val }
+    }
+    return $val
 }
 
 function Resolve-StreamPresetId {
@@ -610,7 +963,8 @@ function Build-FullScreenArgs {
         [int]$MaxFps = 0,
         [string]$VideoCodec = '',
         [int]$WifiVideoBuffer = 40,
-        [int]$ScreenOffTimeout = 0
+        [int]$ScreenOffTimeout = 0,
+        [string]$WindowTitle = ''
     )
     $audioArgs = @('--audio-buffer=100')
     if ($NoAudio) { $audioArgs = @('--no-audio') }
@@ -626,19 +980,23 @@ function Build-FullScreenArgs {
     $a = @()
     if ($Mode -eq 'usb') {
         Assert-ValidSerial -Serial $Serial -Label 'USB 序列号'
+        $usbTitle = Get-CleanTitle -Title $WindowTitle
+        if (-not $usbTitle) { $usbTitle = '手机投屏 USB' }
         if ($CompactMode) {
-            $a = @('-s', ('"{0}"' -f $Serial), ('--max-fps=' + $compactFps), '-b', '4M', '-m', '1024') + $codecArgs + $audioArgs + $screenArgs + @('--window-title="手机投屏 USB"')
+            $a = @('-s', ('"{0}"' -f $Serial), ('--max-fps=' + $compactFps), '-b', '4M', '-m', '1024') + $codecArgs + $audioArgs + $screenArgs + @('--window-title="' + $usbTitle + '"')
         } else {
             $usbFps = if ($hasCustomFps) { $MaxFps } else { 60 }
-            $a = @('-s', ('"{0}"' -f $Serial), ('--max-fps=' + $usbFps)) + $codecArgs + $audioArgs + $screenArgs + @('--window-title="手机投屏 USB"')
+            $a = @('-s', ('"{0}"' -f $Serial), ('--max-fps=' + $usbFps)) + $codecArgs + $audioArgs + $screenArgs + @('--window-title="' + $usbTitle + '"')
         }
     } else {
         Assert-ValidSerial -Serial $Tcpip -Label '无线地址'
+        $wifiTitle = Get-CleanTitle -Title $WindowTitle
+        if (-not $wifiTitle) { $wifiTitle = '手机投屏 无线' }
         if ($CompactMode) {
-            $a = @("--tcpip=$Tcpip", ('--max-fps=' + $compactFps), '-b', '4M', '-m', '1024') + $codecArgs + $wifiBufArgs + $audioArgs + $screenArgs + @('--window-title="手机投屏 无线"')
+            $a = @("--tcpip=$Tcpip", ('--max-fps=' + $compactFps), '-b', '4M', '-m', '1024') + $codecArgs + $wifiBufArgs + $audioArgs + $screenArgs + @('--window-title="' + $wifiTitle + '"')
         } else {
             $wifiFps = if ($hasCustomFps) { $MaxFps } else { 30 }
-            $a = @("--tcpip=$Tcpip", ('--max-fps=' + $wifiFps), '-b', '8M', '-m', '1280') + $codecArgs + $wifiBufArgs + $audioArgs + $screenArgs + @('--window-title="手机投屏 无线"')
+            $a = @("--tcpip=$Tcpip", ('--max-fps=' + $wifiFps), '-b', '8M', '-m', '1280') + $codecArgs + $wifiBufArgs + $audioArgs + $screenArgs + @('--window-title="' + $wifiTitle + '"')
         }
     }
     $a += @(Build-WindowArgs -AlwaysOnTop $AlwaysOnTop -CompactMode $CompactMode)

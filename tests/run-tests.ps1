@@ -780,6 +780,98 @@ for ($i = 1; $i -le $Count; $i++) {
         Assert-Equal -280 $p2.X '左侧至少保留 80px 可见宽度'
         Assert-Equal 980 $p2.Y '底边至少保留 60px 可见高度'
     }
+
+    Write-Output '--- i18n ---'
+
+    Test-Case '语言配置解析、Resolve-UiLanguage 与 Set-LanguageInConfig' {
+        $cDef = ConvertTo-AppConfig -Object ('{}' | ConvertFrom-Json)
+        Assert-Equal 'auto' $cDef.Language '默认 language=auto'
+        $cEn = ConvertTo-AppConfig -Object ('{"language":"EN"}' | ConvertFrom-Json)
+        Assert-Equal 'en' $cEn.Language '合法值小写化'
+        $cBad = ConvertTo-AppConfig -Object ('{"language":"fr"}' | ConvertFrom-Json)
+        Assert-Equal 'auto' $cBad.Language '非法值回退 auto'
+
+        Assert-Equal 'zh' (Resolve-UiLanguage -ConfiguredLanguage 'auto' -CultureName 'zh-CN') 'auto+zh-CN -> zh'
+        Assert-Equal 'en' (Resolve-UiLanguage -ConfiguredLanguage 'auto' -CultureName 'en-US') 'auto+en-US -> en'
+        Assert-Equal 'en' (Resolve-UiLanguage -ConfiguredLanguage 'en' -CultureName 'zh-CN') '强制 en'
+        Assert-Equal 'zh' (Resolve-UiLanguage -ConfiguredLanguage 'zh' -CultureName 'en-US') '强制 zh'
+
+        $p = Join-Path $tmpRoot 'cfg-lang.json'
+        [System.IO.File]::WriteAllText($p, '{"alwaysOnTop":true,"language":"auto"}', (New-Object System.Text.UTF8Encoding($false)))
+        Set-LanguageInConfig -ConfigFile $p -Language 'en'
+        $loaded = Get-AppConfig -Path $p
+        Assert-Equal 'en' $loaded.Language '写回 language=en'
+        Assert-True $loaded.AlwaysOnTop '保留其他字段'
+        Assert-Throws { Set-LanguageInConfig -ConfigFile $p -Language 'jp' } '非法语言抛错'
+    }
+
+    Test-Case '中英文词典 key 100% 对齐且无空值' {
+        $tbl = Get-UiTextTable
+        $zhKeys = @($tbl['zh'].Keys | Sort-Object)
+        $enKeys = @($tbl['en'].Keys | Sort-Object)
+        Assert-Equal $zhKeys.Count $enKeys.Count '中英文 key 数量一致'
+        foreach ($k in $zhKeys) {
+            Assert-True ($tbl['en'].ContainsKey($k)) ("英文词典缺少 key: $k")
+            Assert-True ([string]$tbl['zh'][$k] -ne '') ("中文词典空值: $k")
+            Assert-True ([string]$tbl['en'][$k] -ne '') ("英文词典空值: $k")
+        }
+        Assert-Equal 'Active Mirrors (2)' (Get-UiText -Key 'sec.sessions' -Lang 'en' -FormatArgs @(2)) '英文格式化'
+        Assert-Equal '进行中的投屏 (2)' (Get-UiText -Key 'sec.sessions' -Lang 'zh' -FormatArgs @(2)) '中文格式化'
+        Assert-Equal 'Active Mirrors (0)' (Get-UiText -Key 'sec.sessions' -Lang 'en' -FormatArgs @(0)) '英文 0 值格式化'
+        Assert-Equal '进行中的投屏 (0)' (Get-UiText -Key 'sec.sessions' -Lang 'zh' -FormatArgs @(0)) '中文 0 值格式化'
+        Assert-Equal '0 apps' (Get-UiText -Key 'foot.total' -Lang 'en' -FormatArgs @(0)) '英文 foot.total 0 值'
+        $zhPresets = @(Get-StreamPresetList -Lang 'zh')
+        $enPresets = @(Get-StreamPresetList -Lang 'en')
+        Assert-Equal $zhPresets.Count $enPresets.Count '中英文画质档位数量一致'
+        Assert-Equal 3 $enPresets.Count '英文画质档位数量'
+        Assert-True ($enPresets[0].Label -like 'Smooth Video*') '英文画质档位文案'
+        for ($pi = 0; $pi -lt $zhPresets.Count; $pi++) {
+            Assert-Equal $zhPresets[$pi].Id $enPresets[$pi].Id ("画质档位 Id 一致: index=$pi")
+            Assert-Equal $zhPresets[$pi].MaxFps $enPresets[$pi].MaxFps ("画质档位 MaxFps 一致: $($zhPresets[$pi].Id)")
+            Assert-Equal $zhPresets[$pi].VideoCodec $enPresets[$pi].VideoCodec ("画质档位 VideoCodec 一致: $($zhPresets[$pi].Id)")
+            Assert-Equal $zhPresets[$pi].WifiVideoBuffer $enPresets[$pi].WifiVideoBuffer ("画质档位 WifiVideoBuffer 一致: $($zhPresets[$pi].Id)")
+        }
+
+        # 占位符对齐校验
+        foreach ($k in $zhKeys) {
+            $zhPh = @([regex]::Matches([string]$tbl['zh'][$k], '\{\d+\}') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+            $enPh = @([regex]::Matches([string]$tbl['en'][$k], '\{\d+\}') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+            Assert-Equal ($zhPh -join ',') ($enPh -join ',') ("中英文占位符一致: $k")
+        }
+
+        # NotifyIcon.Text 硬限制（<= 63 字符）
+        Assert-True ((Get-UiText -Key 'tray.idle' -Lang 'zh').Length -le 63) '中文托盘空闲文案 <= 63'
+        Assert-True ((Get-UiText -Key 'tray.idle' -Lang 'en').Length -le 63) '英文托盘空闲文案 <= 63'
+        Assert-True ((Get-UiText -Key 'tray.active' -Lang 'zh' -FormatArgs @(99)).Length -le 63) '中文托盘活跃文案 <= 63'
+        Assert-True ((Get-UiText -Key 'tray.active' -Lang 'en' -FormatArgs @(99)).Length -le 63) '英文托盘活跃文案 <= 63'
+
+        # app-chooser.ps1 中引用的 key 与词典双向对齐（零漏翻、零死 key）
+        $chooserPath = Join-Path $root 'src\app-chooser.ps1'
+        $chooserSrc = [System.IO.File]::ReadAllText($chooserPath, [System.Text.Encoding]::UTF8)
+        $usedKeys = @{}
+        foreach ($m in [regex]::Matches($chooserSrc, "\bT\s+'([^']+)'")) {
+            $uk = $m.Groups[1].Value
+            $usedKeys[$uk] = $true
+            Assert-True ($tbl['zh'].ContainsKey($uk)) ("中文词典缺少引用 key: $uk")
+            Assert-True ($tbl['en'].ContainsKey($uk)) ("英文词典缺少引用 key: $uk")
+        }
+        foreach ($k in $zhKeys) {
+            Assert-True ($usedKeys.ContainsKey($k)) ("词典存在未引用死 key: $k")
+        }
+    }
+
+    Test-Case 'Build-FullScreenArgs 支持 -WindowTitle 自定义与清洗' {
+        $uEn = @(Build-FullScreenArgs -Mode 'usb' -Serial 'ABC123' -WindowTitle 'Phone Screen USB')
+        Assert-True ($uEn -contains '--window-title="Phone Screen USB"') 'USB 英文标题'
+        $wEn = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -WindowTitle 'Phone Screen Wi-Fi')
+        Assert-True ($wEn -contains '--window-title="Phone Screen Wi-Fi"') 'Wi-Fi 英文标题'
+        $san = @(Build-FullScreenArgs -Mode 'usb' -Serial 'ABC123' -WindowTitle "Phone`r`n`"Screen`"")
+        Assert-True ($san -contains '--window-title="PhoneScreen"') '清洗换行与引号'
+        $defU = @(Build-FullScreenArgs -Mode 'usb' -Serial 'ABC123' -WindowTitle '')
+        Assert-True ($defU -contains '--window-title="手机投屏 USB"') '空 USB 标题回退默认'
+        $defW = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -WindowTitle '""')
+        Assert-True ($defW -contains '--window-title="手机投屏 无线"') '清洗后空 Wi-Fi 标题回退默认'
+    }
 }
 finally {
     if (Test-Path -LiteralPath $tmpRoot) {

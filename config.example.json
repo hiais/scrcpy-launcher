@@ -9,5 +9,6 @@
   "maxFps": 60,
   "wifiVideoBuffer": 40,
   "videoCodec": "",
-  "screenOffTimeout": 3600
+  "screenOffTimeout": 3600,
+  "language": "auto"
 }

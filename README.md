@@ -27,6 +27,7 @@ Built purely with native Windows PowerShell 5.1 + WinForms. Portable ZIP comes w
 - **Smart App Picker**: Dual-pane launcher with instant search, pinned apps (right-click to pin/unpin), automatic sorting by 24-hour Android usage frequency (`dumpsys usagestats`), and local caching for instant startup.
 - **Seamless Wireless & Anti-Sleep**: One-click `adb tcpip 5555` setup from USB, automatic Android 11+ wireless debugging discovery via `adb mdns`, and automatic temporary screen-off timeout extension during streaming (restored on exit).
 - **Tray Resident & Global Hotkey**: Closes to system tray; wake/hide instantly via `Ctrl+Alt+L` or double-clicking the shortcut (~30ms wake via native event handle).
+- **Bilingual UI (English / 简体中文)**: Automatically follows your Windows display language on first launch (`zh-*` uses Chinese, everything else uses English). Switch anytime via tray right-click → **Language / 语言**.
 
 ---
 
@@ -55,7 +56,7 @@ Built purely with native Windows PowerShell 5.1 + WinForms. Portable ZIP comes w
 
 ## Screenshot
 
-![scrcpy-launcher UI](docs/images/chooser.png)
+![scrcpy-launcher UI](docs/images/chooser-en.png)
 
 ---
 
@@ -75,7 +76,7 @@ Built purely with native Windows PowerShell 5.1 + WinForms. Portable ZIP comes w
 - **Pin / Unpin**: Right-click any app row → **Pin / Unpin** (persisted to `config.json` immediately).
 - **Search & Navigate**: Search box auto-focuses on open; press `↓` to jump to the list; `Esc` clears search first, then hides to tray.
 - **Global Hotkey**: `Ctrl+Alt+L` toggles the launcher window from anywhere.
-- **Wireless Setup**: Connect via USB once, then click **Enable Wireless** on the left **Wireless** row to auto-detect LAN IP and enable `tcpip 5555`.
+- **Wireless Setup**: Connect via USB once, then click **Enable Wi-Fi** on the left **Wi-Fi** row to auto-detect LAN IP and enable `tcpip 5555`.
 
 ---
 
@@ -96,6 +97,7 @@ Generated automatically on first launch (see [config.example.json](config.exampl
 | `wifiVideoBuffer` | `40` | Video buffer in ms for wireless streams (`0`–`500`, `0` disables) |
 | `videoCodec` | `""` | Video codec (`""` for default `h264`, or `h264` / `h265` / `av1`) |
 | `screenOffTimeout` | `3600` | Temporary phone screen-off timeout in seconds during mirroring (`0` disables) |
+| `language` | `"auto"` | UI language (`"auto"` follows Windows display language — Chinese for `zh-*`, English otherwise; or force `"en"` / `"zh"`, also switchable from the tray menu) |
 
 ---
 

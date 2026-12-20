@@ -638,6 +638,12 @@ $script:maxFps = [int]$appCfg.MaxFps
 $script:videoCodec = [string]$appCfg.VideoCodec
 $script:wifiVideoBuffer = [int]$appCfg.WifiVideoBuffer
 $script:screenOffTimeout = [int]$appCfg.ScreenOffTimeout
+$script:uiLangSetting = [string]$appCfg.Language
+$script:uiLang = Resolve-UiLanguage -ConfiguredLanguage $script:uiLangSetting
+function T {
+    param([string]$Key, [object[]]$Fmt = @())
+    return (Get-UiText -Key $Key -Lang $script:uiLang -FormatArgs $Fmt)
+}
 $script:activeWifiSerial = ''
 $script:lastWifiError = ''
 $script:overlayPid = 0
@@ -729,6 +735,14 @@ function Sync-WindowOptionsFromConfig {
             $script:videoCodec = [string]$cfg.VideoCodec
             $script:wifiVideoBuffer = [int]$cfg.WifiVideoBuffer
             $script:screenOffTimeout = [int]$cfg.ScreenOffTimeout
+            $newSetting = [string]$cfg.Language
+            $newLang = Resolve-UiLanguage -ConfiguredLanguage $newSetting
+            $langChanged = ($newSetting -ne $script:uiLangSetting -or $newLang -ne $script:uiLang)
+            $script:uiLangSetting = $newSetting
+            $script:uiLang = $newLang
+            if ($langChanged -and $runMode -eq 'GUI' -and (Get-Command Apply-UiLanguage -ErrorAction SilentlyContinue)) {
+                Apply-UiLanguage
+            }
         }
     } catch {}
 }
@@ -1125,7 +1139,7 @@ function Start-SingleApp([string]$serial, [string]$pkg, [string]$title) {
         }
     } catch {
         Write-AppLog -Level ERROR -Component 'launch' -Message ("单应用启动失败: " + $_.Exception.Message + " pkg=" + $pkg)
-        if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text "启动失败或另一个投屏正在启动，请稍后重试。（详情见 data\logs\launcher.log）" }
+        if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.launch_busy') }
         return $false
     }
     if (-not $launched) { return $false }
@@ -1136,7 +1150,7 @@ function Start-SingleApp([string]$serial, [string]$pkg, [string]$title) {
 function Start-FullScreen([string]$mode) {
     if (-not (Test-Path -LiteralPath $scrcpy)) {
         Write-AppLog -Level ERROR -Component 'launch' -Message ("未找到 scrcpy: " + $scrcpy)
-        if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text "未找到 scrcpy：$scrcpy，请检查 config.json。" }
+        if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.no_scrcpy' @($scrcpy)) }
         return $false
     }
     Sync-WindowOptionsFromConfig
@@ -1144,22 +1158,22 @@ function Start-FullScreen([string]$mode) {
         $serial = @(Get-AdbDevices | Where-Object { $_ -notmatch ':\d+$' } | Select-Object -First 1)
         if (-not $serial -or $serial.Count -eq 0) {
             Write-AppLog -Level WARN -Component 'launch' -Message 'USB 整屏: 未检测到 USB 设备'
-            if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text '未检测到 USB 设备，请插好数据线并在手机上允许 USB 调试。' }
+            if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.no_usb') }
             return $false
         }
         $launchSerial = [string]$serial[0]
-        $windowTitle = '手机投屏 USB'
+        $windowTitle = T 'win.usb_title'
         $kind = 'usb-full'
         $buildMode = 'usb'
     } else {
         $wifiTarget = Resolve-WifiDevice
         if (-not $wifiTarget) {
             Write-AppLog -Level WARN -Component 'launch' -Message ("无线整屏: 无法连接无线设备 (tcpip=" + $tcpip + " err=" + $script:lastWifiError + ")")
-            if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text "无法连接无线设备：请开启手机「无线调试」（同 Wi-Fi 下将自动发现），或插 USB 后点左侧「开启无线」。" }
+            if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.no_wifi') }
             return $false
         }
         $launchSerial = $wifiTarget
-        $windowTitle = '手机投屏 无线'
+        $windowTitle = T 'win.wifi_title'
         $kind = 'wifi-full'
         $buildMode = 'wifi'
     }
@@ -1170,20 +1184,20 @@ function Start-FullScreen([string]$mode) {
             $noAudio = Test-ShouldMuteNewSession -ExistingSessions $existing -TargetKind $kind
             try {
                 if ($buildMode -eq 'usb') {
-                    $argList = @(Build-FullScreenArgs -Mode 'usb' -Serial $launchSerial -AlwaysOnTop $script:alwaysOnTop -CompactMode $script:compactMode -NoAudio:$noAudio -MaxFps $script:maxFps -VideoCodec $script:videoCodec -WifiVideoBuffer $script:wifiVideoBuffer -ScreenOffTimeout $script:screenOffTimeout)
+                    $argList = @(Build-FullScreenArgs -Mode 'usb' -Serial $launchSerial -AlwaysOnTop $script:alwaysOnTop -CompactMode $script:compactMode -NoAudio:$noAudio -MaxFps $script:maxFps -VideoCodec $script:videoCodec -WifiVideoBuffer $script:wifiVideoBuffer -ScreenOffTimeout $script:screenOffTimeout -WindowTitle $windowTitle)
                 } else {
-                    $argList = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip $launchSerial -AlwaysOnTop $script:alwaysOnTop -CompactMode $script:compactMode -NoAudio:$noAudio -MaxFps $script:maxFps -VideoCodec $script:videoCodec -WifiVideoBuffer $script:wifiVideoBuffer -ScreenOffTimeout $script:screenOffTimeout)
+                    $argList = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip $launchSerial -AlwaysOnTop $script:alwaysOnTop -CompactMode $script:compactMode -NoAudio:$noAudio -MaxFps $script:maxFps -VideoCodec $script:videoCodec -WifiVideoBuffer $script:wifiVideoBuffer -ScreenOffTimeout $script:screenOffTimeout -WindowTitle $windowTitle)
                 }
             } catch {
                 Write-AppLog -Level ERROR -Component 'launch' -Message ("构建整屏参数失败(" + $buildMode + "): " + $_.Exception.Message + " serial=" + $launchSerial)
-                if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text "构建投屏参数失败：$($_.Exception.Message)（详情见 data\logs\launcher.log）" }
+                if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.build_args' @($_.Exception.Message)) }
                 return $false
             }
             Stop-BackgroundRefresh
             foreach ($s in @($existing | Where-Object { $_.Kind -eq $kind })) {
                 if (-not (Stop-Session $s)) {
                     Write-AppLog -Level ERROR -Component 'launch' -Message ("旧会话未能关闭，取消启动整屏: pid=" + $s.ProcessId + " kind=" + $kind)
-                    if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text "旧投屏窗口未能关闭，已取消本次启动，请稍后重试。（详情见 data\logs\launcher.log）" }
+                    if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.old_close_fail') }
                     return $false
                 }
             }
@@ -1197,12 +1211,12 @@ function Start-FullScreen([string]$mode) {
                 $proc = [System.Diagnostics.Process]::Start($psi)
             } catch {
                 Write-AppLog -Level ERROR -Component 'launch' -Message ("启动整屏失败: " + $_.Exception.Message + " args=" + $psi.Arguments)
-                if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text "启动投屏失败：$($_.Exception.Message)（详情见 data\logs\launcher.log）" }
+                if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.start_fail_msg' @($_.Exception.Message)) }
                 return $false
             }
             if (-not $proc) {
                 Write-AppLog -Level ERROR -Component 'launch' -Message ("启动整屏失败: 未返回进程 args=" + $psi.Arguments)
-                if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text '启动投屏失败，详情见 data\logs\launcher.log。' }
+                if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.start_fail') }
                 return $false
             }
             Write-AppLog -Component 'launch' -Message ("整屏投屏: pid={0} kind={1} serial={2} audio={3} args={4}" -f $proc.Id, $kind, $launchSerial, (-not $noAudio), $psi.Arguments)
@@ -1212,13 +1226,13 @@ function Start-FullScreen([string]$mode) {
         }
     } catch {
         Write-AppLog -Level ERROR -Component 'launch' -Message ("整屏启动失败: " + $_.Exception.Message + " mode=" + $mode)
-        if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text "启动失败或另一个投屏正在启动，请稍后重试。（详情见 data\logs\launcher.log）" }
+        if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.launch_busy') }
         return $false
     }
     if (-not $launched) { return $false }
     if ($runMode -eq 'GUI') {
         Start-OverlayWatcher ([int]$script:overlayPid)
-        $script:footNote = '已打开：' + $windowTitle
+        $script:footNote = T 'foot.opened' @($windowTitle)
         $script:footError = $false
         $script:sessionSelectedPid = [int]$script:overlayPid
         Update-SessionUi
@@ -1251,20 +1265,20 @@ function Update-OverlayButtons {
     $script:overlayForm.BtnSize.Checked = ($sizeIdx -gt 0)
     $script:overlayForm.BtnSize.Locked = $false
     if ($script:overlayTip) {
-        $script:overlayTip.SetToolTip($script:overlayForm.DragHandle, '按住拖动投屏窗口')
+        $script:overlayTip.SetToolTip($script:overlayForm.DragHandle, (T 'ov.drag_tip'))
         if ($compactOn) {
-            $script:overlayTip.SetToolTip($script:overlayForm.BtnPin, '精简模式下已自动置顶')
-            $script:overlayTip.SetToolTip($script:overlayForm.BtnCompact, '恢复普通窗口（保持当前画面大小与位置）')
+            $script:overlayTip.SetToolTip($script:overlayForm.BtnPin, (T 'ov.pin_locked'))
+            $script:overlayTip.SetToolTip($script:overlayForm.BtnCompact, (T 'ov.compact_on'))
         } else {
-            $pinTip = if ($topOn) { '取消置顶' } else { '置顶' }
+            $pinTip = if ($topOn) { T 'ov.pin_on' } else { T 'ov.pin_off' }
             $script:overlayTip.SetToolTip($script:overlayForm.BtnPin, $pinTip)
-            $script:overlayTip.SetToolTip($script:overlayForm.BtnCompact, '精简无边框（保持当前画面大小与位置）')
+            $script:overlayTip.SetToolTip($script:overlayForm.BtnCompact, (T 'ov.compact_off'))
         }
-        if ($sizeIdx -eq 0) { $sizeTip = '窗口尺寸：原始（点击切到 960 高）' }
-        elseif ($sizeIdx -eq 1) { $sizeTip = '窗口尺寸：960 高（点击切到 1280 高）' }
-        else { $sizeTip = '窗口尺寸：1280 高（点击恢复原始）' }
+        if ($sizeIdx -eq 0) { $sizeTip = T 'ov.size_0' }
+        elseif ($sizeIdx -eq 1) { $sizeTip = T 'ov.size_1' }
+        else { $sizeTip = T 'ov.size_2' }
         $script:overlayTip.SetToolTip($script:overlayForm.BtnSize, $sizeTip)
-        $script:overlayTip.SetToolTip($script:overlayForm.BtnShot, '截屏（保存到 data\screenshots 并复制到剪贴板）')
+        $script:overlayTip.SetToolTip($script:overlayForm.BtnShot, (T 'ov.shot_tip'))
     }
 }
 
@@ -1295,12 +1309,12 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
     $tipOv = New-Object System.Windows.Forms.ToolTip
     $tipOv.InitialDelay = 300
     $tipOv.ReshowDelay = 100
-    $tipOv.SetToolTip($ov.DragHandle, '按住拖动投屏窗口')
-    $tipOv.SetToolTip($ov.BtnPin, '置顶')
-    $tipOv.SetToolTip($ov.BtnCompact, '精简无边框（保持当前画面大小与位置）')
-    $tipOv.SetToolTip($ov.BtnSize, '窗口尺寸：原始（点击切到 960 高）')
-    $tipOv.SetToolTip($ov.BtnShot, '截屏（保存到 data\screenshots 并复制到剪贴板）')
-    $tipOv.SetToolTip($rz, '按住等比缩放精简窗口')
+    $tipOv.SetToolTip($ov.DragHandle, (T 'ov.drag_tip'))
+    $tipOv.SetToolTip($ov.BtnPin, (T 'ov.pin_off'))
+    $tipOv.SetToolTip($ov.BtnCompact, (T 'ov.compact_off'))
+    $tipOv.SetToolTip($ov.BtnSize, (T 'ov.size_0'))
+    $tipOv.SetToolTip($ov.BtnShot, (T 'ov.shot_tip'))
+    $tipOv.SetToolTip($rz, (T 'ov.resize_tip'))
     $script:overlayTip = $tipOv
 
     $script:overlayProcId = $targetPid
@@ -1637,20 +1651,20 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
             Write-AppLog -Component 'overlay' -Message ("截屏已保存: " + $shotPath)
             $ov.BtnShot.Checked = $true
             $script:overlayShotUntil = [datetime]::UtcNow.AddMilliseconds(1200)
-            try { if ($script:overlayTip) { $script:overlayTip.Show('已截屏并复制到剪贴板', $ov.BtnShot, 0, ($ov.BtnShot.Height + 6), 1500) } } catch {}
+            try { if ($script:overlayTip) { $script:overlayTip.Show((T 'ov.shot_ok'), $ov.BtnShot, 0, ($ov.BtnShot.Height + 6), 1500) } } catch {}
         } else {
             Write-AppLog -Level WARN -Component 'overlay' -Message ("截屏失败: hwnd=" + $h)
-            try { if ($script:overlayTip) { $script:overlayTip.Show('截屏失败，详情见 launcher.log', $ov.BtnShot, 0, ($ov.BtnShot.Height + 6), 1800) } } catch {}
+            try { if ($script:overlayTip) { $script:overlayTip.Show((T 'ov.shot_fail'), $ov.BtnShot, 0, ($ov.BtnShot.Height + 6), 1800) } } catch {}
         }
     })
 
     # 单托盘策略：悬浮顶栏不再创建重复的系统托盘图标，右键菜单直接挂在顶栏本身
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
-    $miReconnect = $menu.Items.Add('重连投屏')
-    $miQuality = New-Object System.Windows.Forms.ToolStripMenuItem('画质档位')
+    $miReconnect = $menu.Items.Add((T 'ov.menu_reconn'))
+    $miQuality = New-Object System.Windows.Forms.ToolStripMenuItem((T 'ov.menu_quality'))
     [void]$menu.Items.Add($miQuality)
     [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-    $miClose = $menu.Items.Add('关闭投屏')
+    $miClose = $menu.Items.Add((T 'ov.menu_close'))
     $ov.ContextMenuStrip = $menu
     $ov.DragHandle.ContextMenuStrip = $menu
     $ov.BtnPin.ContextMenuStrip = $menu
@@ -1667,7 +1681,7 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
         $allSess = @(Get-ActiveSessions -NoCleanup)
         $sess = $allSess | Where-Object { [int]$_.ProcessId -eq [int]$script:overlayProcId } | Select-Object -First 1
         if (-not $sess) {
-            try { if ($script:overlayTip -and $script:overlayForm) { $script:overlayTip.Show('未找到当前投屏会话记录', $script:overlayForm, 0, ($script:overlayForm.Height + 6), 2000) } } catch {}
+            try { if ($script:overlayTip -and $script:overlayForm) { $script:overlayTip.Show((T 'ov.no_session'), $script:overlayForm, 0, ($script:overlayForm.Height + 6), 2000) } } catch {}
             return $false
         }
         Write-AppLog -Component 'overlay' -Message ("{0}: pid={1} kind={2} pkg={3}" -f $Reason, $sess.ProcessId, $sess.Kind, $sess.Package)
@@ -1683,13 +1697,13 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
             $ok = [bool](Start-FullScreen 'wifi')
         }
         if (-not $ok) {
-            try { if ($script:overlayTip -and $script:overlayForm) { $script:overlayTip.Show('重连失败，详情见 launcher.log', $script:overlayForm, 0, ($script:overlayForm.Height + 6), 2200) } } catch {}
+            try { if ($script:overlayTip -and $script:overlayForm) { $script:overlayTip.Show((T 'ov.reconn_fail'), $script:overlayForm, 0, ($script:overlayForm.Height + 6), 2200) } } catch {}
         }
         return $ok
     }
 
     $script:overlayPresetItems = @()
-    foreach ($preset in @(Get-StreamPresetList)) {
+    foreach ($preset in @(Get-StreamPresetList -Lang $script:uiLang)) {
         $pi = New-Object System.Windows.Forms.ToolStripMenuItem($preset.Label)
         $pi.Tag = $preset
         $pi.Add_Click({
@@ -1705,7 +1719,7 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
                 Write-AppLog -Component 'overlay' -Message ("切换画质档位: id={0} maxFps={1} codec={2} wifiBuf={3}" -f $p.Id, $p.MaxFps, $p.VideoCodec, $p.WifiVideoBuffer)
             } catch {
                 Write-AppLog -Level ERROR -Component 'config' -Message ("保存画质档位失败: " + $_.Exception.Message)
-                try { if ($script:overlayTip -and $script:overlayForm) { $script:overlayTip.Show('保存画质档位失败，详情见 launcher.log', $script:overlayForm, 0, ($script:overlayForm.Height + 6), 2200) } } catch {}
+                try { if ($script:overlayTip -and $script:overlayForm) { $script:overlayTip.Show((T 'ov.quality_fail'), $script:overlayForm, 0, ($script:overlayForm.Height + 6), 2200) } } catch {}
                 return
             }
             [void](& $script:overlayReconnectAction ("切换画质档位(" + $p.Id + ")并重连"))
@@ -1713,20 +1727,41 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
         [void]$miQuality.DropDownItems.Add($pi)
         $script:overlayPresetItems += $pi
     }
-    $script:overlayQualityCustom = New-Object System.Windows.Forms.ToolStripMenuItem('当前：自定义')
+    $script:overlayQualityCustom = New-Object System.Windows.Forms.ToolStripMenuItem((T 'ov.custom_label'))
     $script:overlayQualityCustom.Enabled = $false
     $script:overlayQualityCustom.Visible = $false
     [void]$miQuality.DropDownItems.Add($script:overlayQualityCustom)
 
     $menu.Add_Opening({
+        $prevLang = $script:uiLang
         Sync-WindowOptionsFromConfig
+        if ($script:uiLang -ne $prevLang) {
+            $miReconnect.Text = T 'ov.menu_reconn'
+            $miQuality.Text = T 'ov.menu_quality'
+            $miClose.Text = T 'ov.menu_close'
+            $presetsNow = @(Get-StreamPresetList -Lang $script:uiLang)
+            for ($piIdx = 0; $piIdx -lt $script:overlayPresetItems.Count; $piIdx++) {
+                $piItem = $script:overlayPresetItems[$piIdx]
+                if ($piItem -and $piItem.Tag) {
+                    $pMatch = $presetsNow | Where-Object { [string]$_.Id -eq [string]$piItem.Tag.Id } | Select-Object -First 1
+                    if ($pMatch) { $piItem.Text = [string]$pMatch.Label }
+                }
+            }
+            if ($script:overlayTip -and $script:overlayForm) {
+                $script:overlayTip.SetToolTip($script:overlayForm.DragHandle, (T 'ov.drag_tip'))
+            }
+            if ($script:overlayTip -and $script:overlayResizeForm) {
+                $script:overlayTip.SetToolTip($script:overlayResizeForm, (T 'ov.resize_tip'))
+            }
+            Update-OverlayButtons
+        }
         $activeId = Resolve-StreamPresetId -MaxFps $script:maxFps -VideoCodec $script:videoCodec -WifiVideoBuffer $script:wifiVideoBuffer
         foreach ($pi in @($script:overlayPresetItems)) {
             $pi.Checked = ($pi.Tag -and [string]$pi.Tag.Id -eq $activeId)
         }
         if (-not $activeId) {
             $codecTxt = if ($script:videoCodec) { $script:videoCodec.ToUpper() } else { 'H264' }
-            $script:overlayQualityCustom.Text = ("当前：自定义 ({0}fps · {1} · {2}ms)" -f $script:maxFps, $codecTxt, $script:wifiVideoBuffer)
+            $script:overlayQualityCustom.Text = (T 'ov.custom_fmt' @($script:maxFps, $codecTxt, $script:wifiVideoBuffer))
             $script:overlayQualityCustom.Visible = $true
         } else {
             $script:overlayQualityCustom.Visible = $false
@@ -1857,7 +1892,7 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
             Write-AppLog -Component 'overlay' -Message '首次悬浮顶栏提示: 自动展示 2.2 秒'
             try {
                 if ($script:overlayTip -and $script:overlayForm) {
-                    $script:overlayTip.Show('移到投屏顶部显示顶栏；右键顶栏可重连或关闭投屏', $script:overlayForm, 0, ($script:overlayForm.Height + 6), 3000)
+                    $script:overlayTip.Show((T 'ov.first_hint'), $script:overlayForm, 0, ($script:overlayForm.Height + 6), 3000)
                 }
             } catch {}
         }
@@ -2364,6 +2399,13 @@ public class AppListControl : Control {
         set { SetScroll(value); }
     }
 
+    public string OpenCaption = "打开 \u21B5";
+    public string ReconnectCaption = "重连 \u21B5";
+    public string CountSuffix = " 次";
+    public string RunningBadgeText = "投屏中";
+    public string PinnedHeaderText = "置顶";
+    public string RecentHeaderText = "最近使用";
+
     private bool HasPinnedSection { get { return grouped && pinnedCount > 0; } }
     private bool HasRecentSection { get { return grouped && rows.Count > pinnedCount; } }
     private int HeaderCount {
@@ -2534,7 +2576,7 @@ public class AppListControl : Control {
                 g.DrawPath(pen, p);
             }
         }
-        string caption = running ? "重连 \u21B5" : "打开 \u21B5";
+        string caption = running ? ReconnectCaption : OpenCaption;
         TextRenderer.DrawText(g, caption, openFont, openRect, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
@@ -2666,17 +2708,19 @@ public class AppListControl : Control {
         TextRenderer.DrawText(g, firstChar, avatarFont, new Rectangle(ax, ay, d, d), OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
         int rightEdge = rowRect.Right - 14;
-        int openW = 64;
         int openH = 26;
         int px = rightEdge;
         string countText = "";
         if (isSel) {
+            string openCap = app.Running ? ReconnectCaption : OpenCaption;
+            Size openCapSz = TextRenderer.MeasureText(openCap, openFont);
+            int openW = Math.Max(64, openCapSz.Width + 16);
             int openX = rowRect.Right - 12 - openW;
             int openY = rowRect.Y + (rowRect.Height - openH) / 2;
             openRect = new Rectangle(openX, openY, openW, openH);
             px = openRect.X - 10;
         } else if (app.Count > 0) {
-            countText = app.Count.ToString() + " 次";
+            countText = app.Count.ToString() + CountSuffix;
             Size csz = TextRenderer.MeasureText(countText, countFont);
             px = rightEdge - csz.Width;
             int py = rowRect.Y + (rowRect.Height - 20) / 2;
@@ -2692,7 +2736,12 @@ public class AppListControl : Control {
         int pkgY = rowRect.Y + 29;
         int extraW = 0;
         if (app.Pinned) extraW += 17;
-        if (app.Running) extraW += 64;
+        int badgeW = 0;
+        if (app.Running) {
+            Size bsz = TextRenderer.MeasureText(RunningBadgeText, badgeFont);
+            badgeW = Math.Max(48, bsz.Width + 22);
+            extraW += badgeW + 8;
+        }
         int labelMaxW = Math.Max(20, textW - extraW);
         TextRenderer.DrawText(g, app.Label, labelFont, new Rectangle(labelX, labelY, labelMaxW, 22), TextColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         Size lsz = TextRenderer.MeasureText(g, app.Label, labelFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix);
@@ -2705,7 +2754,6 @@ public class AppListControl : Control {
             }
         }
         if (app.Running) {
-            int badgeW = 56;
             int badgeH = 18;
             int badgeX = cursorX + 6;
             int badgeY = labelY + 1;
@@ -2718,7 +2766,7 @@ public class AppListControl : Control {
                 using (SolidBrush db = new SolidBrush(RunningDot)) {
                     g.FillEllipse(db, badgeX + 7, badgeY + 6, 5, 5);
                 }
-                TextRenderer.DrawText(g, "投屏中", badgeFont, new Rectangle(badgeX + 14, badgeY, badgeW - 18, badgeH), RunningText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, RunningBadgeText, badgeFont, new Rectangle(badgeX + 14, badgeY, badgeW - 18, badgeH), RunningText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
         int pkgW = textRight - (rowRect.X + 64);
@@ -2741,11 +2789,11 @@ public class AppListControl : Control {
         int rowAreaW = RowAreaWidth;
         if (rowAreaW < 40) rowAreaW = 40;
         if (HasPinnedSection) {
-            DrawSection(g, "置顶", -scrollOffset, rowAreaW);
+            DrawSection(g, PinnedHeaderText, -scrollOffset, rowAreaW);
         }
         if (HasRecentSection) {
             int recentY = RowTop(pinnedCount) - HeaderHeight - scrollOffset;
-            DrawSection(g, "最近使用", recentY, rowAreaW);
+            DrawSection(g, RecentHeaderText, recentY, rowAreaW);
         }
         for (int i = 0; i < rows.Count; i++) {
             int y = RowTop(i) - scrollOffset;
@@ -3124,14 +3172,19 @@ function New-DeviceRow([string]$Name) {
         $nameColor = $clrMuted
         if ($st.Online) { $nameColor = $clrText }
         $hasAct = (-not $st.Online) -and ([string]$st.ActionText).Length -gt 0
-        $rightReserve = if ($hasAct) { 74 } else { 58 }
+        $pillW = 0
+        if ($hasAct) {
+            $actText = [string]$st.ActionText
+            $actSz = [System.Windows.Forms.TextRenderer]::MeasureText($actText, $fontMini)
+            $pillW = [Math]::Max(46, [Math]::Min(108, $actSz.Width + 14))
+        }
+        $rightReserve = if ($hasAct) { $pillW + 6 } else { 62 }
         $nameRect = New-Object System.Drawing.Rectangle(17, 3, ($s.Width - 17 - $rightReserve), 18)
         [System.Windows.Forms.TextRenderer]::DrawText($g, $st.Name, $fontSub, $nameRect, $nameColor, ([System.Windows.Forms.TextFormatFlags]::Left -bor [System.Windows.Forms.TextFormatFlags]::NoPrefix))
         $subRect = New-Object System.Drawing.Rectangle(17, 21, ($s.Width - 20), 16)
         [System.Windows.Forms.TextRenderer]::DrawText($g, [string]$st.Sub, $fontMonoSub, $subRect, $clrOutline, ([System.Windows.Forms.TextFormatFlags]::Left -bor [System.Windows.Forms.TextFormatFlags]::EndEllipsis -bor [System.Windows.Forms.TextFormatFlags]::NoPrefix))
         if ($hasAct) {
             $actText = [string]$st.ActionText
-            $pillW = if ($actText.Length -ge 4) { 64 } else { 46 }
             $pillX = $s.Width - $pillW
             $pillY = 2
             $pillH = 20
@@ -3155,10 +3208,10 @@ function New-DeviceRow([string]$Name) {
             $arect = New-Object System.Drawing.Rectangle($pillX, $pillY, $pillW, $pillH)
             [System.Windows.Forms.TextRenderer]::DrawText($g, $actText, $fontMini, $arect, $fgCol, ([System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor [System.Windows.Forms.TextFormatFlags]::NoPrefix))
         } else {
-            $stateText = '未连接'
+            $stateText = T 'dev.disconnected'
             $stateColor = $clrOutline
-            if ($st.Online) { $stateText = '已连接'; $stateColor = $clrSuccess }
-            $srect = New-Object System.Drawing.Rectangle(($s.Width - 54), 3, 54, 18)
+            if ($st.Online) { $stateText = T 'dev.connected'; $stateColor = $clrSuccess }
+            $srect = New-Object System.Drawing.Rectangle(($s.Width - 62), 3, 62, 18)
             [System.Windows.Forms.TextRenderer]::DrawText($g, $stateText, $fontMini, $srect, $stateColor, ([System.Windows.Forms.TextFormatFlags]::Right -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor [System.Windows.Forms.TextFormatFlags]::NoPrefix))
         }
     })
@@ -3172,7 +3225,7 @@ function New-SideActionButton([string]$Text, [string]$Kind) {
     $b.Size = New-Object System.Drawing.Size(212, 36)
     $b.Cursor = [System.Windows.Forms.Cursors]::Default
     $b.TabStop = $false
-    $b.Tag = @{ Text = $Text; Kind = $Kind; Disabled = $true; Hover = $false; Pressed = $false; State = '未连接'; StateOk = $false }
+    $b.Tag = @{ Text = $Text; Kind = $Kind; Disabled = $true; Hover = $false; Pressed = $false; State = (T 'dev.disconnected'); StateOk = $false }
     $b.Add_MouseEnter({
         param($s, $e)
         if ($s.Tag.Disabled) { return }
@@ -3278,7 +3331,7 @@ $sideCard.Add_Paint({
 $form.Controls.Add($sideCard)
 
 $sideTitleDevices = New-Object System.Windows.Forms.Label
-$sideTitleDevices.Text = '设备'
+$sideTitleDevices.Text = T 'sec.devices'
 $sideTitleDevices.Font = $fontCaption
 $sideTitleDevices.ForeColor = $clrSubtle
 $sideTitleDevices.BackColor = $clrCard
@@ -3345,7 +3398,7 @@ $btnRefresh.Add_Paint({
     }
 })
 
-$devWifiRow = New-DeviceRow '无线'
+$devWifiRow = New-DeviceRow (T 'dev.wifi')
 $devWifiRow.Cursor = [System.Windows.Forms.Cursors]::Hand
 $devUsbRow = New-DeviceRow 'USB'
 $sideCard.Controls.Add($devWifiRow)
@@ -3356,7 +3409,7 @@ $sideSep1.BackColor = $clrDivider
 $sideCard.Controls.Add($sideSep1)
 
 $sideTitleSession = New-Object System.Windows.Forms.Label
-$sideTitleSession.Text = '进行中的投屏 (0)'
+$sideTitleSession.Text = T 'sec.sessions' @(0)
 $sideTitleSession.Font = $fontCaption
 $sideTitleSession.ForeColor = $clrSubtle
 $sideTitleSession.BackColor = $clrCard
@@ -3422,14 +3475,14 @@ $sessionList.Add_DrawItem({
 })
 $sessionCard.Controls.Add($sessionList)
 
-$btnReconnect = New-PillButton -Text '重连' -Width 102 -Height 28 -Radius 8 -Variant 'Primary' -BgColor $clrCard
-$btnDisconnect = New-PillButton -Text '关闭' -Width 102 -Height 28 -Radius 8 -Variant 'Danger' -BgColor $clrCard
+$btnReconnect = New-PillButton -Text (T 'btn.reconnect') -Width 102 -Height 28 -Radius 8 -Variant 'Primary' -BgColor $clrCard
+$btnDisconnect = New-PillButton -Text (T 'btn.close') -Width 102 -Height 28 -Radius 8 -Variant 'Danger' -BgColor $clrCard
 $sessionCard.Controls.Add($btnReconnect)
 $sessionCard.Controls.Add($btnDisconnect)
 $sideCard.Controls.Add($sessionCard)
 
 $sessionEmpty = New-Object System.Windows.Forms.Label
-$sessionEmpty.Text = '暂无进行中的投屏会话'
+$sessionEmpty.Text = T 'sess.empty'
 $sessionEmpty.Font = $fontSub
 $sessionEmpty.ForeColor = $clrOutline
 $sessionEmpty.BackColor = $clrCard
@@ -3442,15 +3495,15 @@ $sideSep2.BackColor = $clrDivider
 $sideCard.Controls.Add($sideSep2)
 
 $sideTitleFull = New-Object System.Windows.Forms.Label
-$sideTitleFull.Text = '整屏投屏'
+$sideTitleFull.Text = T 'sec.fullscreen'
 $sideTitleFull.Font = $fontCaption
 $sideTitleFull.ForeColor = $clrSubtle
 $sideTitleFull.BackColor = $clrCard
 $sideTitleFull.AutoSize = $false
 $sideCard.Controls.Add($sideTitleFull)
 
-$btnFullUsb = New-SideActionButton 'USB 整屏' 'usb'
-$btnFullWifi = New-SideActionButton '无线整屏' 'wifi'
+$btnFullUsb = New-SideActionButton (T 'btn.full_usb') 'usb'
+$btnFullWifi = New-SideActionButton (T 'btn.full_wifi') 'wifi'
 $sideCard.Controls.Add($btnFullUsb)
 $sideCard.Controls.Add($btnFullWifi)
 
@@ -3520,6 +3573,10 @@ $searchBox.Add_LostFocus({
     $searchCard.Tag.Focused = $false
     $searchCard.Invalidate()
     $btnRefresh.Invalidate()
+})
+$searchBox.Add_HandleCreated({
+    param($s, $e)
+    try { [void][NativeCue]::SendMessage($s.Handle, 0x1501, [IntPtr]1, (T 'search.placeholder')) } catch {}
 })
 
 $btnClearSearch = New-Object System.Windows.Forms.Panel
@@ -3598,10 +3655,10 @@ $offlineBanner.Controls.Add($offlineLabel)
 $form.Controls.Add($offlineBanner)
 
 $tip = New-Object System.Windows.Forms.ToolTip
-$tip.SetToolTip($btnReconnect, '重连选中的投屏会话（按当前置顶/精简设置）')
-$tip.SetToolTip($btnRefresh, '刷新应用列表：重新读取手机应用和常用排序')
-$tip.SetToolTip($btnClearSearch, '清除搜索 (Esc)')
-$tip.SetToolTip($devWifiRow, '右键管理无线连接（从 USB 一键开启 5555 / 重连 / 断开）')
+$tip.SetToolTip($btnReconnect, (T 'tip.reconn_default'))
+$tip.SetToolTip($btnRefresh, (T 'tip.refresh_idle'))
+$tip.SetToolTip($btnClearSearch, (T 'search.clear_tip'))
+$tip.SetToolTip($devWifiRow, (T 'tip.wifi_default'))
 
 # ---------- list card ----------
 $listCard = New-Object System.Windows.Forms.Panel
@@ -3624,6 +3681,12 @@ $listCard.Add_Paint({
 $listBox = New-Object AppListControl
 $listBox.Dock = 'Fill'
 $listBox.BackColor = $clrCard
+$listBox.OpenCaption = T 'btn.open_row'
+$listBox.ReconnectCaption = T 'btn.reconnect_row'
+$listBox.CountSuffix = T 'count.suffix'
+$listBox.RunningBadgeText = T 'badge.running'
+$listBox.PinnedHeaderText = T 'sec.pinned'
+$listBox.RecentHeaderText = T 'sec.recent'
 $listBox.SetFonts($script:uiFontName, $script:monoFontName)
 $listCard.Controls.Add($listBox)
 $form.Controls.Add($listCard)
@@ -3660,7 +3723,7 @@ $footerHints.Add_Paint({
 $footer.Controls.Add($footerHints)
 
 $footerInfo = New-Object System.Windows.Forms.Label
-$footerInfo.Text = '共 0 个应用'
+$footerInfo.Text = T 'foot.total' @(0)
 $footerInfo.Font = $fontSub
 $footerInfo.ForeColor = $clrMuted
 $footerInfo.BackColor = $clrSurface
@@ -3711,7 +3774,7 @@ function Update-Layout {
     $sideCard.Location = New-Object System.Drawing.Point($margin, $margin)
     $sideCard.Size = New-Object System.Drawing.Size($sideW, $sideH)
     $sideTitleDevices.Location = New-Object System.Drawing.Point(14, 14)
-    $sideTitleDevices.Size = New-Object System.Drawing.Size(100, 18)
+    $sideTitleDevices.Size = New-Object System.Drawing.Size(($sideW - 28), 18)
     $devWifiRow.Location = New-Object System.Drawing.Point(14, 38)
     $devWifiRow.Size = New-Object System.Drawing.Size(($sideW - 28), 40)
     $devUsbRow.Location = New-Object System.Drawing.Point(14, 80)
@@ -3747,7 +3810,7 @@ function Update-Layout {
     $sideSep2.Size = New-Object System.Drawing.Size($innerW, 1)
     $titleFullY = $sep2Y + 12
     $sideTitleFull.Location = New-Object System.Drawing.Point(14, $titleFullY)
-    $sideTitleFull.Size = New-Object System.Drawing.Size(100, 18)
+    $sideTitleFull.Size = New-Object System.Drawing.Size(($sideW - 28), 18)
     $btnFullUsb.Location = New-Object System.Drawing.Point(14, ($titleFullY + 22))
     $btnFullUsb.Size = New-Object System.Drawing.Size($innerW, 34)
     $btnFullWifi.Location = New-Object System.Drawing.Point(14, ($titleFullY + 22 + 42))
@@ -3788,18 +3851,18 @@ function Update-Layout {
 
 function Get-FullScreenHint([string]$Kind) {
     if ($Kind -eq 'usb') {
-        if ($script:hasUsb) { return '使用 USB 设备整屏投屏' }
-        return '未检测到 USB 设备：请插好数据线并在手机上允许 USB 调试，然后点右上角刷新按钮重试'
+        if ($script:hasUsb) { return (T 'tip.full_usb_ok') }
+        return (T 'tip.full_usb_no')
     }
     $wifiDisp = if ($script:activeWifiSerial) { $script:activeWifiSerial } else { $tcpip }
-    if ($script:hasNet) { return "使用无线设备 $wifiDisp 整屏投屏" }
-    return "无线设备未连接：请开启手机「无线调试」（同 Wi-Fi 自动发现），或插 USB 后点上方「开启无线」"
+    if ($script:hasNet) { return (T 'tip.full_wifi_ok' @($wifiDisp)) }
+    return (T 'tip.full_wifi_no')
 }
 
 function Update-DeviceUi {
-    $usbSub = '未检测到设备'
+    $usbSub = T 'dev.usb_none'
     if ($script:hasUsb) {
-        if ($script:usbSerial) { $usbSub = $script:usbSerial } else { $usbSub = '已连接' }
+        if ($script:usbSerial) { $usbSub = $script:usbSerial } else { $usbSub = T 'dev.connected' }
     }
     $devUsbRow.Tag.Online = [bool]$script:hasUsb
     $devUsbRow.Tag.Sub = $usbSub
@@ -3811,28 +3874,28 @@ function Update-DeviceUi {
         $devWifiRow.Tag.ActionText = ''
         $devWifiRow.Tag.ActionAccent = $false
         $devWifiRow.Cursor = [System.Windows.Forms.Cursors]::Default
-        $tip.SetToolTip($devWifiRow, "无线已连接 ($wifiDisp) · 右键可重连或断开")
+        $tip.SetToolTip($devWifiRow, (T 'tip.wifi_online' @($wifiDisp)))
     } elseif ($script:hasUsb) {
-        $devWifiRow.Tag.ActionText = '开启无线'
+        $devWifiRow.Tag.ActionText = T 'dev.enable_wifi'
         $devWifiRow.Tag.ActionAccent = $true
         $devWifiRow.Cursor = [System.Windows.Forms.Cursors]::Hand
-        $tip.SetToolTip($devWifiRow, '左键从 USB 一键开启无线 (5555) · 右键更多无线操作')
+        $tip.SetToolTip($devWifiRow, (T 'tip.wifi_enable'))
     } else {
-        $devWifiRow.Tag.ActionText = '重连'
+        $devWifiRow.Tag.ActionText = T 'dev.reconnect'
         $devWifiRow.Tag.ActionAccent = $false
         $devWifiRow.Cursor = [System.Windows.Forms.Cursors]::Hand
-        $tip.SetToolTip($devWifiRow, '左键重连无线（自动尝试 5555 与手机无线调试 mDNS）· 右键更多操作')
+        $tip.SetToolTip($devWifiRow, (T 'tip.wifi_retry'))
     }
     $devWifiRow.Invalidate()
     $btnFullUsb.Tag.Disabled = (-not $script:hasUsb)
     $btnFullUsb.Tag.StateOk = [bool]$script:hasUsb
     if ($script:hasUsb) { $btnFullUsb.Cursor = [System.Windows.Forms.Cursors]::Hand } else { $btnFullUsb.Cursor = [System.Windows.Forms.Cursors]::Default }
-    if ($script:hasUsb) { $btnFullUsb.Tag.State = '已连接' } else { $btnFullUsb.Tag.State = '未连接' }
+    if ($script:hasUsb) { $btnFullUsb.Tag.State = T 'dev.connected' } else { $btnFullUsb.Tag.State = T 'dev.disconnected' }
     $btnFullUsb.Invalidate()
     $btnFullWifi.Tag.Disabled = (-not $script:hasNet)
     $btnFullWifi.Tag.StateOk = [bool]$script:hasNet
     if ($script:hasNet) { $btnFullWifi.Cursor = [System.Windows.Forms.Cursors]::Hand } else { $btnFullWifi.Cursor = [System.Windows.Forms.Cursors]::Default }
-    if ($script:hasNet) { $btnFullWifi.Tag.State = '已连接' } else { $btnFullWifi.Tag.State = '未连接' }
+    if ($script:hasNet) { $btnFullWifi.Tag.State = T 'dev.connected' } else { $btnFullWifi.Tag.State = T 'dev.disconnected' }
     $btnFullWifi.Invalidate()
     $tip.SetToolTip($btnFullUsb, (Get-FullScreenHint 'usb'))
     $tip.SetToolTip($btnFullWifi, (Get-FullScreenHint 'wifi'))
@@ -3901,17 +3964,17 @@ function Update-OptionUi {
 
 function Format-SessionTitle($sess) {
     $title = [string]$sess.Title
-    if ($sess.Kind -eq 'usb-full') { $title = 'USB 整屏' }
-    elseif ($sess.Kind -eq 'wifi-full') { $title = '无线整屏' }
+    if ($sess.Kind -eq 'usb-full') { $title = T 'sess.usb_title' }
+    elseif ($sess.Kind -eq 'wifi-full') { $title = T 'sess.wifi_title' }
     elseif (-not $title) { $title = [string]$sess.Package }
-    if (-not $title) { $title = '投屏' }
+    if (-not $title) { $title = T 'sess.default_title' }
     return $title
 }
 
 function Format-SessionDisplay($sess) {
     $title = Format-SessionTitle $sess
-    $audioText = '静音'
-    if ($sess.Audio) { $audioText = '有声' }
+    $audioText = T 'sess.audio_muted'
+    if ($sess.Audio) { $audioText = T 'sess.audio_on' }
     return ($title + ' · ' + $audioText)
 }
 
@@ -3931,13 +3994,13 @@ function Update-SessionButtons {
     $btnDisconnect.Tag.Disabled = $disabled
     if ($has) {
         $title = Format-SessionTitle $sess
-        $modeText = '普通窗口'
-        if ($script:compactMode) { $modeText = '精简悬浮' } elseif ($script:alwaysOnTop) { $modeText = '置顶窗口' }
-        $reTip = "重新连接：$title`r`n按当前设置（$modeText）关闭该窗口并重连"
-        $diTip = "关闭选中会话：$title`r`n仅关闭本启动器记录的该投屏窗口"
+        $modeText = T 'mode.normal'
+        if ($script:compactMode) { $modeText = T 'mode.compact' } elseif ($script:alwaysOnTop) { $modeText = T 'mode.top' }
+        $reTip = T 'tip.reconn_sel' @($title, $modeText)
+        $diTip = T 'tip.close_sel' @($title)
     } else {
-        $reTip = '重连选中的投屏会话（按当前置顶/精简设置）'
-        $diTip = '关闭选中的投屏会话（仅本启动器记录的窗口）'
+        $reTip = T 'tip.reconn_default'
+        $diTip = T 'tip.close_default'
     }
     if ($tip.GetToolTip($btnReconnect) -ne $reTip) { $tip.SetToolTip($btnReconnect, $reTip) }
     if ($tip.GetToolTip($btnDisconnect) -ne $diTip) { $tip.SetToolTip($btnDisconnect, $diTip) }
@@ -3998,7 +4061,7 @@ function Update-SessionUi {
         $script:runningPackages = $runPkgs
         $script:runningPackagesSig = $runSig
     }
-    $newTitle = ('进行中的投屏 ({0})' -f $list.Count)
+    $newTitle = T 'sec.sessions' @($list.Count)
     if ($sideTitleSession.Text -ne $newTitle) { $sideTitleSession.Text = $newTitle }
     $visChanged = ($sessionCard.Visible -ne $script:sessionVisible)
     if ($visChanged) {
@@ -4015,9 +4078,9 @@ function Update-ChooserTrayText([int]$SessionCount) {
     if (-not $script:chooserTray) { return }
     try {
         if ($SessionCount -gt 0) {
-            $script:chooserTray.Text = ("scrcpy-launcher · {0} 个投屏中 (Ctrl+Alt+L)" -f $SessionCount)
+            $script:chooserTray.Text = T 'tray.active' @($SessionCount)
         } else {
-            $script:chooserTray.Text = 'scrcpy-launcher · 选择应用投屏 (Ctrl+Alt+L)'
+            $script:chooserTray.Text = T 'tray.idle'
         }
     } catch {}
 }
@@ -4043,10 +4106,10 @@ function Invoke-Disconnect {
     Write-AppLog -Component 'session' -Message ("主动关闭选中会话: pid={0} kind={1} pkg={2} title={3}" -f $sess.ProcessId, $sess.Kind, $sess.Package, $sess.Title)
     if (Stop-Session $sess) {
         $script:sessionSelectedPid = 0
-        $script:footNote = '已关闭选中的投屏会话'
+        $script:footNote = T 'foot.closed_sess'
         $script:footError = $false
     } else {
-        $script:footNote = '关闭投屏失败，请稍后重试'
+        $script:footNote = T 'foot.close_fail'
         $script:footError = $true
     }
     Update-SessionUi
@@ -4067,26 +4130,26 @@ function Invoke-Reconnect($TargetSession = $null) {
             $devs = @(Get-AdbDevices)
             if (-not $serial -or $devs -notcontains $serial) { $serial = Get-DeviceSerial }
             if (-not $serial) {
-                Show-InlineNotice -Kind 'error' -Text '未找到手机，无法重连投屏。'
+                Show-InlineNotice -Kind 'error' -Text (T 'err.no_phone_reconn')
                 return
             }
             $ok = Start-SingleApp $serial $sess.Package $sess.Title
             if ($ok) {
                 $title = Format-SessionTitle $sess
-                $script:footNote = '已重连：' + $title
+                $script:footNote = T 'foot.reconnected' @($title)
                 $script:footError = $false
                 $script:sessionSelectedPid = [int]$script:overlayPid
                 Update-SessionUi
                 Update-StatusText $searchBox.Text
             } else {
-                Show-InlineNotice -Kind 'error' -Text '重连失败：启动 scrcpy 未成功，详情见 data\logs\launcher.log。'
+                Show-InlineNotice -Kind 'error' -Text (T 'err.reconn_fail')
             }
             return
         }
         if ($sess.Kind -eq 'usb-full') {
             $usb = @(Get-AdbDevices | Where-Object { $_ -notmatch ':\d+$' } | Select-Object -First 1)
             if (-not $usb -or $usb.Count -eq 0) {
-                Show-InlineNotice -Kind 'error' -Text '未检测到 USB 设备，无法重连，请检查数据线。'
+                Show-InlineNotice -Kind 'error' -Text (T 'err.no_usb_reconn')
                 return
             }
             [void](Start-FullScreen 'usb')
@@ -4095,7 +4158,7 @@ function Invoke-Reconnect($TargetSession = $null) {
         if ($sess.Kind -eq 'wifi-full') {
             $wifiTarget = Resolve-WifiDevice
             if (-not $wifiTarget) {
-                Show-InlineNotice -Kind 'error' -Text "无法连接无线设备，无法重连（请确认手机无线调试已开启，或插 USB 点「开启无线」）。"
+                Show-InlineNotice -Kind 'error' -Text (T 'err.no_wifi_reconn')
                 return
             }
             [void](Start-FullScreen 'wifi')
@@ -4145,10 +4208,10 @@ function Set-OfflineBanner {
 
 function Update-StatusText([string]$keyword) {
     $k = $keyword.Trim()
-    $summary = "共 $($script:allApps.Count) 个应用"
-    if ($k -or $script:filtered.Count -ne $script:allApps.Count) { $summary += " · 显示 $($script:filtered.Count) 个" }
+    $summary = T 'foot.total' @($script:allApps.Count)
+    if ($k -or $script:filtered.Count -ne $script:allApps.Count) { $summary += ' · ' + (T 'foot.shown' @($script:filtered.Count)) }
     $t = Format-CacheTime
-    if ($t) { $summary += " · 缓存 $t" }
+    if ($t) { $summary += ' · ' + (T 'foot.cache' @($t)) }
     $line = $summary
     if ($script:footNote) { $line += ' · ' + $script:footNote }
     $footerInfo.Text = $line
@@ -4168,7 +4231,7 @@ function Set-AppPinned([string]$Package, [bool]$Pin) {
         Write-AppLog -Component 'config' -Message ("置顶已写回: package={0} pin={1} pinned={2}" -f $Package, $Pin, ($new -join ','))
     } catch {
         Write-AppLog -Level ERROR -Component 'config' -Message ("保存置顶失败: " + $_.Exception.Message)
-        Show-InlineNotice -Kind 'error' -Text ('保存置顶失败：' + $_.Exception.Message + '（本次仅在当前窗口生效）')
+        Show-InlineNotice -Kind 'error' -Text (T 'err.save_pin' @($_.Exception.Message))
     }
     $script:allApps = @(Sort-AppList -Apps $script:allApps -Pinned $script:pinned)
     Update-List $searchBox.Text
@@ -4222,13 +4285,13 @@ function Update-List([string]$keyword) {
             $listBox.EmptyActionText = ''
             $listBox.ShowEmptyAction = $false
         } elseif ($k) {
-            $listBox.EmptyTitle = '没有匹配的应用'
-            $listBox.EmptyHint = '换个关键词试试，或清除搜索查看全部应用'
-            $listBox.EmptyActionText = '清除搜索'
+            $listBox.EmptyTitle = T 'empty.no_match_title'
+            $listBox.EmptyHint = T 'empty.no_match_hint'
+            $listBox.EmptyActionText = T 'empty.clear_action'
             $listBox.ShowEmptyAction = $true
         } else {
-            $listBox.EmptyTitle = '暂无应用'
-            $listBox.EmptyHint = '连接手机后点击右上角刷新按钮重试'
+            $listBox.EmptyTitle = T 'empty.no_apps_title'
+            $listBox.EmptyHint = T 'empty.no_apps_hint'
             $listBox.EmptyActionText = ''
             $listBox.ShowEmptyAction = $false
         }
@@ -4270,12 +4333,12 @@ function Set-RefreshBusy([bool]$Busy) {
     $btnRefresh.Tag.Pressed = $false
     if ($Busy) {
         $btnRefresh.Cursor = [System.Windows.Forms.Cursors]::Default
-        $tip.SetToolTip($btnRefresh, '正在后台更新应用列表…')
+        $tip.SetToolTip($btnRefresh, (T 'tip.refresh_busy'))
         if ($script:spinTimer) { $script:spinTimer.Start() }
     } else {
         $btnRefresh.Tag.SpinAngle = 0
         $btnRefresh.Cursor = [System.Windows.Forms.Cursors]::Hand
-        $tip.SetToolTip($btnRefresh, '刷新应用列表：重新读取手机应用和常用排序')
+        $tip.SetToolTip($btnRefresh, (T 'tip.refresh_idle'))
         if ($script:spinTimer) { $script:spinTimer.Stop() }
     }
     $btnRefresh.Invalidate()
@@ -4285,7 +4348,7 @@ function Start-BackgroundRefresh {
     if ($script:refreshing) { return }
     if ($script:offlineVisible -and $script:noticeKind -eq 'error') { Clear-InlineNotice }
     $script:refreshing = $true
-    $script:footNote = '正在后台更新…'
+    $script:footNote = T 'foot.refreshing'
     $script:footError = $false
     Write-AppLog -Component 'refresh' -Message '开始后台刷新缓存'
     Update-List $searchBox.Text
@@ -4293,7 +4356,7 @@ function Start-BackgroundRefresh {
     $script:refreshProc = Start-Process powershell -ArgumentList $psArgs -WindowStyle Hidden -PassThru
     if (-not $script:refreshProc) {
         $script:refreshing = $false
-        $script:footNote = '刷新启动失败 · 点击右上角刷新按钮重试'
+        $script:footNote = T 'foot.refresh_fail'
         $script:footError = $true
         Write-AppLog -Level ERROR -Component 'refresh' -Message '后台刷新进程启动失败'
         Update-List $searchBox.Text
@@ -4330,7 +4393,7 @@ function Resolve-LiveDeviceSerial {
 function Enable-WirelessFromUsb {
     if ($script:enablingWifi) { return }
     if (-not $script:hasUsb -or -not $script:usbSerial) {
-        Show-InlineNotice -Kind 'error' -Text '未检测到 USB 设备，请先插上数据线并允许 USB 调试。'
+        Show-InlineNotice -Kind 'error' -Text (T 'err.no_usb_enable')
         return
     }
     $script:enablingWifi = $true
@@ -4341,7 +4404,7 @@ function Enable-WirelessFromUsb {
         $usbSessions = @($activeSessions | Where-Object { $_.Kind -eq 'usb-full' -or ($_.Kind -eq 'single' -and $_.Serial -eq $usb) })
         if ($usbSessions.Count -gt 0) {
             $ans = [System.Windows.Forms.MessageBox]::Show(
-                '开启无线调试 (5555) 会短暂重启手机调试服务，将断开当前进行中的 USB 投屏会话。是否继续？',
+                (T 'dlg.enable_wifi_confirm'),
                 'scrcpy-launcher',
                 [System.Windows.Forms.MessageBoxButtons]::YesNo,
                 [System.Windows.Forms.MessageBoxIcon]::Question
@@ -4349,7 +4412,7 @@ function Enable-WirelessFromUsb {
             if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { return }
         }
         Write-AppLog -Component 'device' -Message ("尝试从 USB 开启无线 5555: usb=" + $usb)
-        Show-InlineNotice -Kind 'info' -Text '正在读取手机 Wi-Fi IP 并开启无线调试 (5555)…'
+        Show-InlineNotice -Kind 'info' -Text (T 'info.enabling_wifi')
         $form.Refresh()
         $ip = $null
         foreach ($iface in @('wlan0', 'wlan1')) {
@@ -4360,7 +4423,7 @@ function Enable-WirelessFromUsb {
         }
         if (-not $ip) {
             Write-AppLog -Level WARN -Component 'device' -Message ("未从 wlan0/wlan1 获取到手机 IP: usb=" + $usb)
-            Show-InlineNotice -Kind 'error' -Text '未获取到手机 Wi-Fi IP，请确认手机已连接到与电脑相同的 Wi-Fi。'
+            Show-InlineNotice -Kind 'error' -Text (T 'err.no_wifi_ip')
             return
         }
         $target = $ip + ':5555'
@@ -4369,7 +4432,7 @@ function Enable-WirelessFromUsb {
         $devs = @(Connect-WifiDevice $target 3000 250)
         if ($devs -notcontains $target) {
             Write-AppLog -Level WARN -Component 'device' -Message ("USB 开启无线后连接失败: target=" + $target)
-            Show-InlineNotice -Kind 'error' -Text ("已向手机发送 tcpip 5555，但未能连接到 " + $target + "，请确认同网段后重试。")
+            Show-InlineNotice -Kind 'error' -Text (T 'err.tcpip_conn_fail' @($target))
             return
         }
         $script:tcpip = $target
@@ -4383,7 +4446,7 @@ function Enable-WirelessFromUsb {
         }
         $script:hasNet = $true
         Update-DeviceUi
-        Show-InlineNotice -Kind 'info' -Text ("已开启并连接无线设备：" + $target + "（已同步保存到 config.json）")
+        Show-InlineNotice -Kind 'info' -Text (T 'info.wifi_enabled' @($target))
         $script:lastProbeAt = [datetime]::MinValue
         Start-DeviceProbe
     } finally {
@@ -4412,7 +4475,7 @@ function Open-Selected {
     if ($idx -lt 0 -or $idx -ge $script:filtered.Count) { return }
     $liveSerial = Resolve-LiveDeviceSerial
     if (-not $liveSerial) {
-        Show-InlineNotice -Kind 'error' -Text '未找到手机，请插上 USB 线，或确认手机与电脑在同一 Wi-Fi 且无线调试(5555)已开启。'
+        Show-InlineNotice -Kind 'error' -Text (T 'err.no_phone_launch')
         return
     }
     $script:serial = $liveSerial
@@ -4420,13 +4483,13 @@ function Open-Selected {
     Write-AppLog -Component 'ui' -Message ("打开投屏: {0} | {1} | serial={2}" -f $app.Package, $app.Label, $liveSerial)
     $ok = Start-SingleApp $liveSerial $app.Package $app.Label
     if ($ok) {
-        $script:footNote = '已打开：' + [string]$app.Label
+        $script:footNote = T 'foot.opened' @([string]$app.Label)
         $script:footError = $false
         $script:sessionSelectedPid = [int]$script:overlayPid
         Update-SessionUi
         Update-StatusText $searchBox.Text
     } else {
-        Show-InlineNotice -Kind 'error' -Text '启动失败，详情见 data\logs\launcher.log。'
+        Show-InlineNotice -Kind 'error' -Text (T 'err.start_fail')
     }
 }
 
@@ -4457,7 +4520,7 @@ $script:timer.Add_Tick({
         $script:timer.Stop()
         $script:refreshing = $false
         Set-RefreshBusy $false
-        $script:footNote = '刷新已中断 · 点击右上角刷新按钮重试'
+        $script:footNote = T 'foot.refresh_abort'
         $script:footError = $true
         Update-List $searchBox.Text
         return
@@ -4475,7 +4538,7 @@ $script:timer.Add_Tick({
         $script:cacheTime = $c.FetchedAt
         if ($c.Serial) { $script:serial = $c.Serial }
         $script:allApps = @(Sort-AppList -Apps $c.Apps -Pinned $script:pinned)
-        $script:footNote = '已更新'
+        $script:footNote = T 'foot.updated'
         $script:footError = $false
         Set-OfflineBanner $false
         if ($script:serial) { Set-DeviceStatus $script:serial $true } else { Set-DeviceStatus '' $false }
@@ -4485,24 +4548,24 @@ $script:timer.Add_Tick({
         Set-OfflineBanner $false
         if ($script:serial) { Set-DeviceStatus $script:serial $true }
         if ($script:allApps.Count -gt 0) {
-            $script:footNote = '已是最新'
+            $script:footNote = T 'foot.uptodate'
         } else {
-            $script:footNote = '已更新'
+            $script:footNote = T 'foot.updated'
         }
         Update-List $searchBox.Text
     } elseif ($exitCode -eq 3) {
-        $script:footNote = '手机未返回应用列表 · 点击右上角刷新按钮重试'
+        $script:footNote = T 'foot.no_app_list'
         $script:footError = $true
         Set-OfflineBanner $false
         Update-List $searchBox.Text
     } elseif ($script:allApps.Count -gt 0) {
         $script:footNote = ''
         $script:footError = $false
-        Set-OfflineBanner $true '未连接手机 · 显示上次缓存，点击右上角刷新按钮重试'
+        Set-OfflineBanner $true (T 'banner.offline_cache')
         Set-DeviceStatus '' $false
         Update-List $searchBox.Text
     } else {
-        $script:footNote = '未连接手机 · 检查 USB 或无线调试后点击右上角刷新按钮'
+        $script:footNote = T 'foot.offline'
         $script:footError = $true
         Set-OfflineBanner $false
         Set-DeviceStatus '' $false
@@ -4595,7 +4658,7 @@ $script:probeTimer.Add_Tick({
                 $script:activeWifiSerial = ''
                 Set-FullScreenAvailability -Usb $false -Wifi $false
                 if ($notifyFail) {
-                    Show-InlineNotice -Kind 'error' -Text '无线探测超时，请检查手机与电脑是否在同一 Wi-Fi。'
+                    Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_timeout')
                 }
             }
             return
@@ -4648,9 +4711,9 @@ $script:probeTimer.Add_Tick({
         Write-AppLog -Level DEBUG -Component 'device' -Message ("设备可用性探测: usb={0} wifi=False mdns=0" -f $script:hasUsb)
         if ($notifyFail) {
             if ($script:hasUsb) {
-                Show-InlineNotice -Kind 'warning' -Text '未连上无线设备（5555 未开启且未发现无线调试）：已检测到 USB，点击左侧「开启无线」即可一键开启。'
+                Show-InlineNotice -Kind 'warning' -Text (T 'err.wifi_no_with_usb')
             } else {
-                Show-InlineNotice -Kind 'error' -Text '未连上无线设备（5555 未开启且未发现无线调试）：请开启手机「无线调试」，或插 USB 后点左侧「开启无线」。'
+                Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_no_plain')
             }
         }
         return
@@ -4732,11 +4795,11 @@ $script:probeTimer.Add_Tick({
     Write-AppLog -Level DEBUG -Component 'device' -Message ("设备可用性探测: usb={0} wifi={1} activeWifi={2} serials={3}" -f $hasUsb, $hasNet, $script:activeWifiSerial, ($serials -join ','))
     if ($notifyDone) {
         if ($hasNet) {
-            Show-InlineNotice -Kind 'info' -Text ("已连接无线设备：" + $script:activeWifiSerial)
+            Show-InlineNotice -Kind 'info' -Text (T 'info.wifi_connected' @($script:activeWifiSerial))
         } elseif ($hasUsb) {
-            Show-InlineNotice -Kind 'warning' -Text '未连上无线设备（5555 未开启且未发现无线调试）：已检测到 USB，点击左侧「开启无线」即可一键开启。'
+            Show-InlineNotice -Kind 'warning' -Text (T 'err.wifi_no_with_usb')
         } else {
-            Show-InlineNotice -Kind 'error' -Text '未连上无线设备（5555 未开启且未发现无线调试）：请开启手机「无线调试」，或插 USB 后点左侧「开启无线」。'
+            Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_no_plain')
         }
     }
 })
@@ -4765,15 +4828,15 @@ $listBox.Add_MouseDown({
     }
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
     $menu.Font = $fontUi
-    $pinText = "置顶「$label」"
-    if ($isPinned) { $pinText = "取消置顶「$label」" }
+    $pinText = T 'menu.pin' @($label)
+    if ($isPinned) { $pinText = T 'menu.unpin' @($label) }
     $miPin = $menu.Items.Add($pinText)
     $miPin.Tag = @{ Package = $pkg; Pin = (-not $isPinned) }
     $miPin.Add_Click({
         param($s, $clickArgs)
         Set-AppPinned -Package ([string]$s.Tag.Package) -Pin ([bool]$s.Tag.Pin)
     })
-    $miCopy = $menu.Items.Add('复制包名')
+    $miCopy = $menu.Items.Add((T 'menu.copy_pkg'))
     $miCopy.Tag = $pkg
     $miCopy.Add_Click({
         param($s, $clickArgs)
@@ -4817,7 +4880,7 @@ $devWifiRow.Add_MouseDown({
             } else {
                 Sync-WindowOptionsFromConfig
                 Stop-DeviceProbe
-                Show-InlineNotice -Kind 'info' -Text '正在重连无线设备（自动尝试 5555 与无线调试 mDNS）…'
+                Show-InlineNotice -Kind 'info' -Text (T 'info.wifi_retrying')
                 $script:probeNotifyOnFinish = $true
                 $script:lastProbeAt = [datetime]::MinValue
                 Start-DeviceProbe
@@ -4829,20 +4892,20 @@ $devWifiRow.Add_MouseDown({
     if ($script:wifiMenu) { try { $script:wifiMenu.Dispose() } catch {} }
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
     $menu.Font = $fontUi
-    $miUsbToWifi = $menu.Items.Add('从 USB 一键开启无线 (5555)')
+    $miUsbToWifi = $menu.Items.Add((T 'menu.usb_to_wifi'))
     $miUsbToWifi.Enabled = [bool]($script:hasUsb -and $script:usbSerial)
     $miUsbToWifi.Add_Click({ Enable-WirelessFromUsb })
-    $miRetryWifi = $menu.Items.Add("重新连接无线（含 mDNS 自动发现）")
+    $miRetryWifi = $menu.Items.Add((T 'menu.retry_wifi'))
     $miRetryWifi.Add_Click({
         Sync-WindowOptionsFromConfig
         Stop-DeviceProbe
-        Show-InlineNotice -Kind 'info' -Text '正在重连无线设备（自动尝试 5555 与无线调试 mDNS）…'
+        Show-InlineNotice -Kind 'info' -Text (T 'info.wifi_retrying')
         $script:probeNotifyOnFinish = $true
         $script:lastProbeAt = [datetime]::MinValue
         Start-DeviceProbe
     })
     $discTarget = if ($script:activeWifiSerial) { $script:activeWifiSerial } else { $tcpip }
-    $miDiscWifi = $menu.Items.Add("断开无线 ($discTarget)")
+    $miDiscWifi = $menu.Items.Add((T 'menu.disc_wifi' @($discTarget)))
     $miDiscWifi.Enabled = [bool]$script:hasNet
     $miDiscWifi.Add_Click({
         $targetToDisc = if ($script:activeWifiSerial) { $script:activeWifiSerial } else { $tcpip }
@@ -4913,7 +4976,7 @@ $form.Add_Shown({
     } else {
         Write-AppLog -Component 'ui' -Message ("选择器窗口已打开: pinned={0} top={1} compact={2}" -f $script:pinned.Count, $script:alwaysOnTop, $script:compactMode)
     }
-    [void][NativeCue]::SendMessage($searchBox.Handle, 0x1501, [IntPtr]1, '搜索应用或包名')
+    [void][NativeCue]::SendMessage($searchBox.Handle, 0x1501, [IntPtr]1, (T 'search.placeholder'))
     Update-Layout
     Set-DeviceStatus '' $false
     Update-OptionUi
@@ -4949,6 +5012,92 @@ $form.Add_Shown({
     }
 })
 
+function Apply-UiLanguage {
+    if (-not $sideTitleDevices) { return }
+    $sideTitleDevices.Text = T 'sec.devices'
+    if ($devWifiRow -and $devWifiRow.Tag) { $devWifiRow.Tag.Name = T 'dev.wifi' }
+    $sideTitleSession.Text = T 'sec.sessions' @(@($script:sessions).Count)
+    $sessionEmpty.Text = T 'sess.empty'
+    if ($btnReconnect -and $btnReconnect.Tag) {
+        $btnReconnect.Tag.Text = T 'btn.reconnect'
+        $btnReconnect.Invalidate()
+    }
+    if ($btnDisconnect -and $btnDisconnect.Tag) {
+        $btnDisconnect.Tag.Text = T 'btn.close'
+        $btnDisconnect.Invalidate()
+    }
+    $sideTitleFull.Text = T 'sec.fullscreen'
+    if ($btnFullUsb -and $btnFullUsb.Tag) {
+        $btnFullUsb.Tag.Text = T 'btn.full_usb'
+        $btnFullUsb.Invalidate()
+    }
+    if ($btnFullWifi -and $btnFullWifi.Tag) {
+        $btnFullWifi.Tag.Text = T 'btn.full_wifi'
+        $btnFullWifi.Invalidate()
+    }
+    if ($searchBox -and $searchBox.IsHandleCreated) {
+        try { [void][NativeCue]::SendMessage($searchBox.Handle, 0x1501, [IntPtr]1, (T 'search.placeholder')) } catch {}
+    }
+    if ($tip) {
+        $tip.SetToolTip($btnClearSearch, (T 'search.clear_tip'))
+        $refreshTip = if ($script:refreshing) { T 'tip.refresh_busy' } else { T 'tip.refresh_idle' }
+        $tip.SetToolTip($btnRefresh, $refreshTip)
+    }
+    if ($listBox) {
+        $listBox.OpenCaption = T 'btn.open_row'
+        $listBox.ReconnectCaption = T 'btn.reconnect_row'
+        $listBox.CountSuffix = T 'count.suffix'
+        $listBox.RunningBadgeText = T 'badge.running'
+        $listBox.PinnedHeaderText = T 'sec.pinned'
+        $listBox.RecentHeaderText = T 'sec.recent'
+    }
+    if ($miChooserShow) { $miChooserShow.Text = T 'tray.show' }
+    if ($miOpenConfig) { $miOpenConfig.Text = T 'tray.open_config' }
+    if ($miOpenShots) { $miOpenShots.Text = T 'tray.open_shots' }
+    if ($miOpenLog) { $miOpenLog.Text = T 'tray.open_log' }
+    if ($miLang) { $miLang.Text = T 'tray.language' }
+    if ($miLangAuto) {
+        $miLangAuto.Text = T 'tray.lang_auto'
+        $miLangAuto.Checked = ($script:uiLangSetting -eq 'auto')
+    }
+    if ($miLangZh) {
+        $miLangZh.Text = T 'tray.lang_zh'
+        $miLangZh.Checked = ($script:uiLangSetting -eq 'zh')
+    }
+    if ($miLangEn) {
+        $miLangEn.Text = T 'tray.lang_en'
+        $miLangEn.Checked = ($script:uiLangSetting -eq 'en')
+    }
+    if ($miChooserExit) { $miChooserExit.Text = T 'tray.exit' }
+    $script:footNote = ''
+    $script:footError = $false
+    $script:sessionListSig = ''
+    Clear-InlineNotice
+    Update-DeviceUi
+    Update-SessionUi
+    Update-List $searchBox.Text
+}
+
+function Set-UiLanguage([string]$Language) {
+    $lg = if ($Language) { $Language.Trim().ToLower() } else { 'auto' }
+    if ($lg -notin @('auto', 'zh', 'en')) { return }
+    if ($lg -eq $script:uiLangSetting) { return }
+    $saveErr = ''
+    try {
+        Set-LanguageInConfig -ConfigFile $configFile -Language $lg
+        Write-AppLog -Component 'config' -Message ("界面语言已写回 config.json: language=" + $lg)
+    } catch {
+        $saveErr = $_.Exception.Message
+        Write-AppLog -Level ERROR -Component 'config' -Message ("保存语言设置失败: " + $saveErr)
+    }
+    $script:uiLangSetting = $lg
+    $script:uiLang = Resolve-UiLanguage -ConfiguredLanguage $lg
+    Apply-UiLanguage
+    if ($saveErr) {
+        Show-InlineNotice -Kind 'error' -Text (T 'err.save_lang' @($saveErr))
+    }
+}
+
 $script:exiting = $false
 $script:chooserTray = New-Object System.Windows.Forms.NotifyIcon
 $script:chooserIcon = $null
@@ -4957,15 +5106,32 @@ try {
     if (Test-Path -LiteralPath $trayIconPath) { $script:chooserIcon = New-Object System.Drawing.Icon($trayIconPath) }
 } catch {}
 if ($script:chooserIcon) { $script:chooserTray.Icon = $script:chooserIcon } else { $script:chooserTray.Icon = [System.Drawing.SystemIcons]::Application }
-$script:chooserTray.Text = 'scrcpy-launcher · 选择应用投屏 (Ctrl+Alt+L)'
+$script:chooserTray.Text = T 'tray.idle'
 $script:chooserMenu = New-Object System.Windows.Forms.ContextMenuStrip
-$miChooserShow = $script:chooserMenu.Items.Add('显示选择器 (Ctrl+Alt+L)')
+$miChooserShow = $script:chooserMenu.Items.Add((T 'tray.show'))
 [void]$script:chooserMenu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-$miOpenConfig = $script:chooserMenu.Items.Add('打开配置文件 (config.json)')
-$miOpenShots = $script:chooserMenu.Items.Add('打开截屏目录')
-$miOpenLog = $script:chooserMenu.Items.Add('打开运行日志')
+$miOpenConfig = $script:chooserMenu.Items.Add((T 'tray.open_config'))
+$miOpenShots = $script:chooserMenu.Items.Add((T 'tray.open_shots'))
+$miOpenLog = $script:chooserMenu.Items.Add((T 'tray.open_log'))
+$miLang = New-Object System.Windows.Forms.ToolStripMenuItem((T 'tray.language'))
+$miLangAuto = New-Object System.Windows.Forms.ToolStripMenuItem((T 'tray.lang_auto'))
+$miLangAuto.Tag = 'auto'
+$miLangAuto.Checked = ($script:uiLangSetting -eq 'auto')
+$miLangAuto.Add_Click({ param($sender, $e) Set-UiLanguage ([string]$sender.Tag) })
+$miLangZh = New-Object System.Windows.Forms.ToolStripMenuItem((T 'tray.lang_zh'))
+$miLangZh.Tag = 'zh'
+$miLangZh.Checked = ($script:uiLangSetting -eq 'zh')
+$miLangZh.Add_Click({ param($sender, $e) Set-UiLanguage ([string]$sender.Tag) })
+$miLangEn = New-Object System.Windows.Forms.ToolStripMenuItem((T 'tray.lang_en'))
+$miLangEn.Tag = 'en'
+$miLangEn.Checked = ($script:uiLangSetting -eq 'en')
+$miLangEn.Add_Click({ param($sender, $e) Set-UiLanguage ([string]$sender.Tag) })
+[void]$miLang.DropDownItems.Add($miLangAuto)
+[void]$miLang.DropDownItems.Add($miLangZh)
+[void]$miLang.DropDownItems.Add($miLangEn)
+[void]$script:chooserMenu.Items.Add($miLang)
 [void]$script:chooserMenu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-$miChooserExit = $script:chooserMenu.Items.Add('退出（保留投屏）')
+$miChooserExit = $script:chooserMenu.Items.Add((T 'tray.exit'))
 $miChooserShow.Add_Click({ Show-ChooserWindow })
 $miOpenConfig.Add_Click({
     if (Test-Path -LiteralPath $configFile) {
@@ -4994,6 +5160,7 @@ $miChooserExit.Add_Click({
     try { $form.Close() } catch {}
 })
 $script:chooserMenu.Add_Opening({
+    Sync-WindowOptionsFromConfig
     # 动态清理旧的活跃会话菜单项，按当前会话实时重建
     for ($idx = $script:chooserMenu.Items.Count - 1; $idx -ge 0; $idx--) {
         if ([string]$script:chooserMenu.Items[$idx].Tag -eq 'session-dyn') {
@@ -5014,17 +5181,17 @@ $script:chooserMenu.Add_Opening({
         $sub = New-Object System.Windows.Forms.ToolStripMenuItem($label)
         $sub.Tag = 'session-dyn'
 
-        $miFocus = New-Object System.Windows.Forms.ToolStripMenuItem('置前窗口')
+        $miFocus = New-Object System.Windows.Forms.ToolStripMenuItem((T 'tray.focus'))
         $miFocus.Tag = $s
         $miFocus.Add_Click({ param($sender, $e) Focus-SessionWindow $sender.Tag })
         [void]$sub.DropDownItems.Add($miFocus)
 
-        $miReconn = New-Object System.Windows.Forms.ToolStripMenuItem('重连')
+        $miReconn = New-Object System.Windows.Forms.ToolStripMenuItem((T 'tray.reconnect'))
         $miReconn.Tag = $s
         $miReconn.Add_Click({ param($sender, $e) Invoke-Reconnect $sender.Tag })
         [void]$sub.DropDownItems.Add($miReconn)
 
-        $miStop = New-Object System.Windows.Forms.ToolStripMenuItem('关闭')
+        $miStop = New-Object System.Windows.Forms.ToolStripMenuItem((T 'tray.close'))
         $miStop.Tag = $s
         $miStop.Add_Click({
             param($sender, $e)
@@ -5034,7 +5201,7 @@ $script:chooserMenu.Add_Opening({
 
         $script:chooserMenu.Items.Insert($insertAt++, $sub)
     }
-    $miStopAll = New-Object System.Windows.Forms.ToolStripMenuItem(('关闭全部投屏 ({0})' -f $active.Count))
+    $miStopAll = New-Object System.Windows.Forms.ToolStripMenuItem((T 'tray.close_all' @($active.Count)))
     $miStopAll.Tag = 'session-dyn'
     $miStopAll.Add_Click({
         $all = @(Get-ActiveSessions)

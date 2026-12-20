@@ -3847,6 +3847,11 @@ function Update-Layout {
     if ($listH -lt 80) { $listH = 80 }
     $listCard.Location = New-Object System.Drawing.Point($rightX, $listTop)
     $listCard.Size = New-Object System.Drawing.Size($rightW, $listH)
+    # 自绘圆角边框的 Panel 在放大时只会重绘新增区域，旧边框会残留在内部；尺寸变化后整体重绘
+    $sideCard.Invalidate()
+    $searchCard.Invalidate()
+    $listCard.Invalidate()
+    $offlineBanner.Invalidate()
 }
 
 function Get-FullScreenHint([string]$Kind) {

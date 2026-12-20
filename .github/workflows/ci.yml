@@ -33,6 +33,71 @@ jobs:
           if ($failed -gt 0) { exit 1 }
           Write-Output "OK: $($files.Count) PowerShell scripts passed syntax and BOM check."
 
+      - name: Check VERSION and CHANGELOG consistency
+        shell: powershell
+        run: |
+          $ver = (Get-Content -LiteralPath VERSION -Raw -Encoding UTF8).Trim()
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') {
+            Write-Error ("Invalid VERSION format: [$ver] (expected x.y.z)")
+            exit 1
+          }
+          $cl = Get-Content -LiteralPath CHANGELOG.md -Raw -Encoding UTF8
+          if ($cl -notmatch ('(?m)^##\s+\[' + [regex]::Escape($ver) + '\]')) {
+            Write-Error ("CHANGELOG.md is missing heading: ## [$ver]")
+            exit 1
+          }
+          Write-Output "OK: VERSION $ver matches CHANGELOG.md."
+
       - name: Run unit tests
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
+
+      - name: Smoke test portable release packaging
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $tmpRoot = Join-Path $env:RUNNER_TEMP ('scrcpy-pkg-smoke-' + $PID)
+          $mockDir = Join-Path $tmpRoot 'mock\scrcpy-win64-v5.1'
+          $mockZip = Join-Path $tmpRoot 'scrcpy-win64-v5.1.zip'
+          $outDir = Join-Path $tmpRoot 'dist'
+          try {
+            New-Item -ItemType Directory -Path $mockDir -Force | Out-Null
+            New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $mockDir 'scrcpy.exe'), 'mock-scrcpy')
+            [System.IO.File]::WriteAllText((Join-Path $mockDir 'adb.exe'), 'mock-adb')
+            [System.IO.File]::WriteAllText((Join-Path $mockDir 'LICENSE.txt'), 'Apache-2.0')
+            [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $tmpRoot 'mock'), $mockZip)
+
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1 -ScrcpyZip $mockZip -OutputDir $outDir
+            if ($LASTEXITCODE -ne 0) { throw "build-release.ps1 exited with $LASTEXITCODE" }
+
+            $zips = @(Get-ChildItem -LiteralPath $outDir -Filter '*.zip' -File)
+            $shas = @(Get-ChildItem -LiteralPath $outDir -Filter '*.sha256' -File)
+            if ($zips.Count -ne 1 -or $shas.Count -ne 1) {
+              throw "Expected 1 zip and 1 sha256 file, got zip=$($zips.Count) sha256=$($shas.Count)"
+            }
+
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($zips[0].FullName)
+            try {
+              $names = @($archive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
+            } finally {
+              $archive.Dispose()
+            }
+            $badEntries = @($names | Where-Object { $_ -notlike 'scrcpy-launcher/*' })
+            if ($badEntries.Count -gt 0) {
+              throw ("Unexpected top-level entries: " + ($badEntries -join ', '))
+            }
+            $dirtyEntries = @($names | Where-Object { $_ -match 'scrcpy-extract|PortableLauncher\.cs' })
+            if ($dirtyEntries.Count -gt 0) {
+              throw ("Dirty build artifacts found in ZIP: " + ($dirtyEntries -join ', '))
+            }
+            foreach ($req in @('scrcpy-launcher/scrcpy-launcher.exe', 'scrcpy-launcher/bin/scrcpy/scrcpy.exe')) {
+              if ($names -notcontains $req) { throw "Missing required entry in ZIP: $req" }
+            }
+            Write-Output ("OK: Portable ZIP smoke test passed (" + $names.Count + " entries).")
+          } finally {
+            if (Test-Path -LiteralPath $tmpRoot) {
+              Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }

@@ -2,6 +2,7 @@
 
 [English](README.md) | 简体中文
 
+[![CI](https://img.shields.io/github/actions/workflow/status/hiais/scrcpy-launcher/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hiais/scrcpy-launcher/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hiais/scrcpy-launcher?style=flat-square)](https://github.com/hiais/scrcpy-launcher/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-blue.svg?style=flat-square)](#系统要求)
@@ -27,6 +28,7 @@
   - 右键菜单：一键切换画质档位（流畅看剧 / 低延迟 / 省流稳连）、重连投屏、关闭投屏
 - **无线无感发现与一键开启**：支持从 USB 一键开启 `tcpip 5555` 无线连接，也支持 Android 11+ 无线调试的 `adb mdns` 自动发现；默认防自动息屏停播，退出投屏自动恢复手机原息屏设置。
 - **托盘常驻与全局热键**：关闭窗口最小化到托盘，双击入口或按 `Ctrl+Alt+L` 快速呼出/收起。
+- **中英文双语界面**：首次启动自动跟随 Windows 系统语言（`zh-*` 显示中文，其余显示英文），也可随时在托盘右键「**语言 / Language**」一键切换。
 
 ---
 
@@ -37,8 +39,8 @@
 1. 前往本仓库右侧 **[Releases](https://github.com/hiais/scrcpy-launcher/releases)** 页面，下载最新的 `scrcpy-launcher-vX.Y.Z-win64.zip`（已内置官方原版 `scrcpy` 与 `adb`）。
 2. 解压到任意不含特殊字符的本地目录（如 `D:\Tools\scrcpy-launcher`）。
 3. 手机开启 **开发者选项 → USB 调试**，用数据线连接电脑并在手机上点击「允许 USB 调试」。
-4. 直接双击根目录 **`scrcpy-launcher.exe`** 即可使用！
-5. （可选）如需桌面快捷方式，双击运行根目录 **`install-shortcuts.cmd`**（需要开机静默常驻托盘可在命令行运行 `install-shortcuts.cmd -WithStartup`）。
+4. （浏览器下载推荐）先双击运行根目录 **`install-shortcuts.cmd`**，解除 Windows 下载文件阻止标记（`Unblock-File`）并创建桌面快捷方式（如需开机静默常驻托盘，可在命令行运行 `install-shortcuts.cmd -WithStartup`）。
+5. 双击桌面 **scrcpy-launcher** 快捷方式或根目录 **`scrcpy-launcher.exe`** 即可使用！
 
 > **Windows 安全提示**：由于便携包内的轻量启动器没有商业代码签名，首次运行可能会弹出 Windows Defender SmartScreen 提示，点击「更多信息 → 仍要运行」即可。所有源码均在仓库中公开，Release 压缩包由 GitHub Actions 自动构建。
 
@@ -137,4 +139,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1
 ## 开源协议
 
 - 本项目源码采用 [MIT License](LICENSE)。
-- 便携发布包中附带的官方 `scrcpy` 与 `adb` 遵循 Apache License 2.0，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 便携发布包中附带的官方 `scrcpy`（含 `adb`、FFmpeg、`libusb`、`SDL3`）遵循各自开源协议，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

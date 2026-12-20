@@ -6,6 +6,13 @@
 
 ### 新增
 - 中英文双语界面：`config.json` 与 `config.example.json` 新增可选字段 `language`（默认 `"auto"`，自动跟随 Windows 系统语言，`zh-*` 显示中文，其余显示英文；也支持强制 `"zh"` / `"en"`）；托盘右键新增「语言 / Language」子菜单，选中后原子写回配置并实时刷新选择器与悬浮顶栏；`core.ps1` 维护完整词典与 `Get-UiText` / `Resolve-UiLanguage` / `Set-LanguageInConfig` 并补充双向覆盖、占位符对齐与托盘长度单元测试；按钮与徽标支持按英文文案宽度自适应；新增英文界面预览图 `docs/images/chooser-en.png` 并更新英文主 `README.md`。
+- 开源发布基础设施：新增极简 Bug Report Issue 模板（`.github/ISSUE_TEMPLATE/bug_report.yml`）；`README.md` 补全英文 `Troubleshooting` 排障章节、Mark-of-the-Web 解锁提示与 CI 徽章（`README.zh-CN.md` 同步徽章与协议说明）；`ci.yml` 增加 `VERSION`/`CHANGELOG.md` 一致性校验与便携包 ZIP 结构冒烟测试。
+
+### 修复
+- 修复 `scripts/build-release.ps1` 下载解压分支将 `scrcpy-extract/` 与 `PortableLauncher.cs` 一并打进 Release ZIP 的问题：临时目录隔离到独立工作目录 `$workTmp`，确保 ZIP 仅包含单一顶层 `scrcpy-launcher/` 目录；联网下载官方 `scrcpy` 后新增 `SHA256SUMS.txt` 校验。
+- 补全 `THIRD_PARTY_NOTICES.md`：修正 `bin/scrcpy/LICENSE` 为实际文件名 `bin/scrcpy/LICENSE.txt`，并补充说明便携包内附带的 FFmpeg（LGPL v2.1+）、libusb（LGPL v2.1+）与 SDL3（zlib）组件许可及源码来源。
+- 加固 `.github/workflows/release.yml`：改用 `env:` 传递 `RELEASE_VERSION` 与 `SCRCPY_VERSION`，避免表达式直接拼接进 PowerShell 脚本。
+- 修复 `install-shortcuts.cmd` 解压路径含单引号等特殊字符时 `Unblock-File` 报错的问题；`scripts/install-shortcuts.ps1` 快捷方式描述与报错提示跟随界面语言自动使用英文或中文。
 
 ## [0.5.0] - 2026-12-20
 

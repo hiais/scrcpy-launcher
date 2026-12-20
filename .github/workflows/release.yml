@@ -37,9 +37,12 @@ jobs:
 
       - name: Build portable ZIP
         shell: powershell
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          SCRCPY_VERSION: ${{ inputs.scrcpy_version }}
         run: |
-          $scrcpyVer = if ('${{ inputs.scrcpy_version }}') { '${{ inputs.scrcpy_version }}' } else { '5.1' }
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version '${{ steps.ver.outputs.version }}' -ScrcpyVersion $scrcpyVer -OutputDir dist
+          $scrcpyVer = if ($env:SCRCPY_VERSION) { $env:SCRCPY_VERSION } else { '5.1' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version $env:RELEASE_VERSION -ScrcpyVersion $scrcpyVer -OutputDir dist
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4

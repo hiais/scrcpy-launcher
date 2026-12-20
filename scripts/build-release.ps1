@@ -39,11 +39,13 @@ $scrcpyVerClean = $ScrcpyVersion.TrimStart('v')
 Write-Output ("=== build-release: scrcpy-launcher v{0} (scrcpy v{1}) ===" -f $Version, $scrcpyVerClean)
 
 $stageBase = Join-Path $OutputDir ('staging-' + $PID)
+$workTmp = Join-Path $OutputDir ('work-' + $PID)
 $pkgRoot = Join-Path $stageBase 'scrcpy-launcher'
 $binScrcpy = Join-Path $pkgRoot 'bin\scrcpy'
 
 try {
     New-Item -ItemType Directory -Path $binScrcpy -Force | Out-Null
+    New-Item -ItemType Directory -Path $workTmp -Force | Out-Null
 
     # 1. 复制项目源码与资源
     foreach ($dir in @('src', 'assets')) {
@@ -90,9 +92,41 @@ try {
             } else {
                 Write-Output ("复用已缓存的官方 scrcpy: " + $zipPath)
             }
+            $sumsName = "SHA256SUMS-v$scrcpyVerClean.txt"
+            $sumsPath = Join-Path $cacheDir $sumsName
+            if (-not (Test-Path -LiteralPath $sumsPath)) {
+                $sumsUrl = "https://github.com/Genymobile/scrcpy/releases/download/v$scrcpyVerClean/SHA256SUMS.txt"
+                Write-Output ("正在下载官方校验文件: " + $sumsUrl)
+                $tmpSums = $sumsPath + '.' + $PID + '.tmp'
+                try {
+                    Invoke-WebRequest -Uri $sumsUrl -OutFile $tmpSums -UseBasicParsing
+                    Move-Item -LiteralPath $tmpSums -Destination $sumsPath -Force
+                } finally {
+                    if (Test-Path -LiteralPath $tmpSums) { Remove-Item -LiteralPath $tmpSums -Force -ErrorAction SilentlyContinue }
+                }
+            }
+            $expectedHash = ''
+            foreach ($line in [System.IO.File]::ReadAllLines($sumsPath, [System.Text.Encoding]::UTF8)) {
+                if ($line -match '(?i)^\s*([0-9a-f]{64})\s+\*?([^\s]+)\s*$') {
+                    if ($Matches[2] -eq $zipName) {
+                        $expectedHash = $Matches[1].ToLower()
+                        break
+                    }
+                }
+            }
+            if (-not $expectedHash) {
+                Remove-Item -LiteralPath $sumsPath -Force -ErrorAction SilentlyContinue
+                throw ("在 SHA256SUMS.txt 中未找到 {0} 的校验值" -f $zipName)
+            }
+            $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLower()
+            if ($actualHash -ne $expectedHash) {
+                Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+                throw ("官方 scrcpy SHA256 校验失败: {0} (expected={1}, actual={2})" -f $zipName, $expectedHash, $actualHash)
+            }
+            Write-Output ("OK 校验官方 scrcpy SHA256: " + $actualHash)
         }
         if (-not (Test-Path -LiteralPath $zipPath)) { throw "未找到 scrcpy 压缩包: $zipPath" }
-        $extractDir = Join-Path $stageBase 'scrcpy-extract'
+        $extractDir = Join-Path $workTmp 'scrcpy-extract'
         [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)
         $inner = @(Get-ChildItem -LiteralPath $extractDir)
         $srcScrcpyRoot = if ($inner.Count -eq 1 -and $inner[0].PSIsContainer) { $inner[0].FullName } else { $extractDir }
@@ -179,7 +213,7 @@ public static class PortableLauncher {
     }
 }
 "@
-    $csPath = Join-Path $stageBase 'PortableLauncher.cs'
+    $csPath = Join-Path $workTmp 'PortableLauncher.cs'
     $outExe = Join-Path $pkgRoot 'scrcpy-launcher.exe'
     $iconFile = Join-Path $root 'assets\icons\launcher.ico'
     [System.IO.File]::WriteAllText($csPath, $csSource, (New-Object System.Text.UTF8Encoding($false)))
@@ -229,5 +263,8 @@ public static class PortableLauncher {
 } finally {
     if (Test-Path -LiteralPath $stageBase) {
         Remove-Item -LiteralPath $stageBase -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $workTmp) {
+        Remove-Item -LiteralPath $workTmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

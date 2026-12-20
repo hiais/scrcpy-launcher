@@ -13,7 +13,11 @@ if (-not (Test-Path -LiteralPath $cfgPath)) {
     Write-Output ('CREATED ' + $cfgPath)
 }
 $cfg = Get-AppConfig -Path $cfgPath
-if (-not $cfg.Loaded) { throw ("配置文件解析失败: " + $cfg.Error) }
+$uiLang = if ($cfg.Loaded) { Resolve-UiLanguage -ConfiguredLanguage $cfg.Language } else { Resolve-UiLanguage -ConfiguredLanguage 'auto' }
+if (-not $cfg.Loaded) {
+    $msg = if ($uiLang -eq 'zh') { "配置文件解析失败: $($cfg.Error)" } else { "Failed to parse config.json: $($cfg.Error)" }
+    throw $msg
+}
 
 $resolved = Resolve-ToolPaths -RootDir $root -ConfiguredScrcpy $cfg.Scrcpy -ConfiguredAdb $cfg.Adb -SearchDirs $pathDirs
 $scrcpyExe = [string]$resolved.Scrcpy
@@ -28,17 +32,29 @@ $shortcutDir = Join-Path $root 'shortcuts'
 $desktop = [Environment]::GetFolderPath('Desktop')
 $startupDir = [Environment]::GetFolderPath('Startup')
 
-if (-not (Test-Path -LiteralPath $chooser)) { throw "未找到脚本: $chooser" }
-if (-not (Test-Path -LiteralPath $launcherVbs)) { throw "未找到启动包装脚本: $launcherVbs" }
-if (-not $scrcpyExe -or -not (Test-Path -LiteralPath $scrcpyExe)) { throw "未找到 scrcpy.exe（请下载官方便携包，或在 config.json 中配置 scrcpy 路径，或将其加入系统 PATH）" }
-if (-not $adbExe -or -not (Test-Path -LiteralPath $adbExe)) { throw "未找到 adb.exe（请确保与 scrcpy 同目录存在 adb.exe，或在 config.json 中配置 adb 路径）" }
-if (-not (Test-Path -LiteralPath $iconDir)) { throw "未找到图标目录: $iconDir" }
+if (-not (Test-Path -LiteralPath $chooser)) {
+    throw $(if ($uiLang -eq 'zh') { "未找到脚本: $chooser" } else { "Script not found: $chooser" })
+}
+if (-not (Test-Path -LiteralPath $launcherVbs)) {
+    throw $(if ($uiLang -eq 'zh') { "未找到启动包装脚本: $launcherVbs" } else { "Launcher wrapper not found: $launcherVbs" })
+}
+if (-not $scrcpyExe -or -not (Test-Path -LiteralPath $scrcpyExe)) {
+    throw $(if ($uiLang -eq 'zh') { "未找到 scrcpy.exe（请下载官方便携包，或在 config.json 中配置 scrcpy 路径，或将其加入系统 PATH）" } else { "scrcpy.exe not found (use the portable release, set 'scrcpy' in config.json, or add it to PATH)" })
+}
+if (-not $adbExe -or -not (Test-Path -LiteralPath $adbExe)) {
+    throw $(if ($uiLang -eq 'zh') { "未找到 adb.exe（请确保与 scrcpy 同目录存在 adb.exe，或在 config.json 中配置 adb 路径）" } else { "adb.exe not found (keep adb.exe alongside scrcpy.exe, or set 'adb' in config.json)" })
+}
+if (-not (Test-Path -LiteralPath $iconDir)) {
+    throw $(if ($uiLang -eq 'zh') { "未找到图标目录: $iconDir" } else { "Icon directory not found: $iconDir" })
+}
 
 $wscriptExe = Join-Path $env:SystemRoot 'System32\wscript.exe'
 
 # 快捷方式图标复制到带内容哈希的缓存路径，避免 Explorer 按旧路径缓存导致图标不更新
 $srcIcon = Join-Path $iconDir 'launcher.ico'
-if (-not (Test-Path -LiteralPath $srcIcon)) { throw "缺少图标: $srcIcon" }
+if (-not (Test-Path -LiteralPath $srcIcon)) {
+    throw $(if ($uiLang -eq 'zh') { "缺少图标: $srcIcon" } else { "Missing icon: $srcIcon" })
+}
 if (-not (Test-Path -LiteralPath $iconCacheDir)) { New-Item -ItemType Directory -Path $iconCacheDir -Force | Out-Null }
 $iconHash = (Get-FileHash -LiteralPath $srcIcon -Algorithm SHA1).Hash.Substring(0, 10).ToLower()
 $shortcutIcon = Join-Path $iconCacheDir ("launcher-$iconHash.ico")
@@ -152,6 +168,9 @@ if ($usePortableExe) {
     $launchArgsTray = '"' + $launcherVbs + '" -StartHidden'
 }
 
+$shortcutDesc = if ($uiLang -eq 'zh') { 'scrcpy-launcher：手机整屏/单应用投屏' } else { 'scrcpy-launcher: Android screen & single-app mirroring' }
+$startupDesc = if ($uiLang -eq 'zh') { 'scrcpy-launcher：登录后静默常驻托盘，双击桌面快捷方式快速唤醒' } else { 'scrcpy-launcher: Start silently in system tray on login' }
+
 $defs = @(
     @{
         Name = 'scrcpy-launcher.lnk'
@@ -159,14 +178,16 @@ $defs = @(
         Args = $launchArgsMain
         WorkDir = $root
         Icon = $shortcutIcon
-        Desc = 'scrcpy-launcher：手机整屏/单应用投屏'
+        Desc = $shortcutDesc
     }
 )
 
 if (-not (Test-Path -LiteralPath $shortcutDir)) { New-Item -ItemType Directory -Path $shortcutDir -Force | Out-Null }
 $ws = New-Object -ComObject WScript.Shell
 foreach ($d in $defs) {
-    if (-not (Test-Path -LiteralPath $d.Icon)) { throw "缺少图标: $($d.Icon)" }
+    if (-not (Test-Path -LiteralPath $d.Icon)) {
+        throw $(if ($uiLang -eq 'zh') { "缺少图标: $($d.Icon)" } else { "Missing icon: $($d.Icon)" })
+    }
     foreach ($dir in @($shortcutDir, $desktop)) {
         $p = Join-Path $dir $d.Name
         $lnk = $ws.CreateShortcut($p)
@@ -188,7 +209,7 @@ if ($WithStartup -and $startupDir) {
     $lnkStartup.Arguments = $launchArgsTray
     $lnkStartup.WorkingDirectory = $root
     $lnkStartup.IconLocation = $shortcutIcon + ',0'
-    $lnkStartup.Description = 'scrcpy-launcher：登录后静默常驻托盘，双击桌面快捷方式快速唤醒'
+    $lnkStartup.Description = $startupDesc
     $lnkStartup.Save()
     Write-Output ('OK startup ' + $startupPath)
 }

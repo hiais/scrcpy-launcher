@@ -1,0 +1,42 @@
+name: Bug Report
+description: Report a bug or unexpected behavior (报告问题或异常行为)
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description (问题描述)
+      description: What happened vs. what you expected? (发生了什么，以及预期行为是什么？)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce (复现步骤)
+      placeholder: |
+        1. Connect phone via USB / Wi-Fi
+        2. Open scrcpy-launcher and click ...
+        3. See error ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment (环境信息)
+      placeholder: |
+        - Windows: (e.g. Windows 11 23H2)
+        - Android: (e.g. Android 14 / ColorOS 14)
+        - scrcpy-launcher version: (e.g. v0.5.1, portable ZIP / from source)
+        - scrcpy version: (e.g. 5.1)
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Doctor Output & Logs (体检输出与日志)
+      description: |
+        Optional but very helpful: run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\doctor.ps1` and paste the output or relevant lines from `data\logs\launcher.log`. Please remove any personal IP addresses or device serial numbers before submitting. (请先脱敏个人 IP 或设备序列号)
+      render: text

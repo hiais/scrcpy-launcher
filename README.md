@@ -2,6 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
+[![CI](https://img.shields.io/github/actions/workflow/status/hiais/scrcpy-launcher/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hiais/scrcpy-launcher/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hiais/scrcpy-launcher?style=flat-square)](https://github.com/hiais/scrcpy-launcher/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-blue.svg?style=flat-square)](#requirements)
@@ -38,8 +39,8 @@ Built purely with native Windows PowerShell 5.1 + WinForms. Portable ZIP comes w
 1. Download the latest `scrcpy-launcher-vX.Y.Z-win64.zip` from **[Releases](https://github.com/hiais/scrcpy-launcher/releases)** (official `scrcpy` + `adb` included).
 2. Extract to any local folder (e.g., `D:\Tools\scrcpy-launcher`).
 3. Enable **Developer Options → USB Debugging** on your Android phone, connect via USB, and approve the debugging prompt.
-4. Double-click **`scrcpy-launcher.exe`** in the extracted folder.
-5. *(Optional)* Run **`install-shortcuts.cmd`** to unblock downloaded files and create a desktop shortcut (run `install-shortcuts.cmd -WithStartup` to also enable silent tray auto-start on login).
+4. *(Recommended for browser downloads)* Run **`install-shortcuts.cmd`** to remove Windows Mark-of-the-Web blocks (`Unblock-File`) and create a desktop shortcut (run `install-shortcuts.cmd -WithStartup` to also enable silent tray auto-start on login).
+5. Launch via the desktop shortcut or double-click **`scrcpy-launcher.exe`** in the extracted folder.
 
 > **Windows SmartScreen Note**: Because the tiny launcher executable is not commercially code-signed, Windows SmartScreen may show a warning on first run — click **More info → Run anyway**. All source code is open in this repo and release archives are built automatically by GitHub Actions.
 
@@ -101,6 +102,23 @@ Generated automatically on first launch (see [config.example.json](config.exampl
 
 ---
 
+## Troubleshooting
+
+1. **"Device not found" / Empty device list**
+   - Make sure your USB cable supports data transfer and set the phone's USB mode to **File Transfer**.
+   - Unlock your phone and accept the **Allow USB debugging** prompt. On OPPO / OnePlus / Realme devices, if video works but mouse clicks don't respond, enable **Disable permission monitoring** in Developer Options.
+2. **Black screen in a single-app window**
+   - Some DRM video apps and banking/security apps block rendering on virtual displays. Use **Full Screen** mirroring for those apps instead.
+3. **Wireless mirroring stutters or lags**
+   - Right-click the floating pill overlay bar and switch **Quality Preset** to **Smooth Video (H.265 · 180ms)** or **Bandwidth Saver (30fps)**.
+4. **How to run self-diagnostics and find logs?**
+   - Run the read-only environment checker below; runtime logs are written to `data\logs\launcher.log`:
+     ```powershell
+     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\doctor.ps1
+     ```
+
+---
+
 ## Development & Building
 
 ```powershell
@@ -122,4 +140,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1
 ## License
 
 - Source code is licensed under the [MIT License](LICENSE).
-- Portable release packages bundle official `scrcpy` and `adb` under the Apache License 2.0 — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Portable release packages bundle official `scrcpy` (including `adb`, FFmpeg, `libusb`, and `SDL3`) under their respective open-source licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

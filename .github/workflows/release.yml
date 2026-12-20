@@ -20,6 +20,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify tag matches VERSION and CHANGELOG
+        shell: powershell
+        run: |
+          $ver = (Get-Content -LiteralPath VERSION -Raw -Encoding UTF8).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(.+)$') {
+            if ($Matches[1] -ne $ver) {
+              Write-Error ("Tag v{0} does not match VERSION {1}" -f $Matches[1], $ver)
+              exit 1
+            }
+          }
+          $cl = Get-Content -LiteralPath CHANGELOG.md -Raw -Encoding UTF8
+          if ($cl -notmatch ('(?m)^##\s+\[' + [regex]::Escape($ver) + '\]')) {
+            Write-Error ("CHANGELOG.md is missing heading: ## [{0}]" -f $ver)
+            exit 1
+          }
+          Write-Output ("OK: version {0} matches CHANGELOG.md and tag (if any)." -f $ver)
+
       - name: Run unit tests
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1

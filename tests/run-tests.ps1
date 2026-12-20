@@ -207,7 +207,7 @@ try {
         Assert-Equal 'C:\s.exe' $c.Scrcpy '其他字段保留'
         Assert-Equal 'a.b' (@($c.Pinned) -join ',') 'pinned 保留'
         Assert-Throws { Set-TcpipInConfig -ConfigFile $p -Tcpip 'bad ip' } '非法 tcpip 抛错'
-        Assert-Throws { Set-TcpipInConfig -ConfigFile $p -Tcpip '192.168.1.49' } '缺少端口抛错'
+        Assert-Throws { Set-TcpipInConfig -ConfigFile $p -Tcpip '192.168.1.100' } '缺少端口抛错'
     }
 
     Write-Output '--- 参数构造 ---'
@@ -224,10 +224,10 @@ try {
         Assert-Equal '-s "ABC123" --new-display --no-vd-system-decorations --max-fps=60 -b 4M -m 1024 --audio-buffer=100 --start-app=+com.phoenix.read --window-title="红果免费短剧"' $base '默认'
         $top = @(Build-SingleAppArgs -Serial 'ABC123' -Package 'com.phoenix.read' -Title '红果免费短剧' -AlwaysOnTop $true) -join ' '
         Assert-True ($top -like '*--audio-buffer=100 --always-on-top --start-app=+com.phoenix.read*') '置顶插入位置'
-        $compact = @(Build-SingleAppArgs -Serial '192.168.1.49:5555' -Package 'com.ss.android.ugc.aweme' -Title '抖音' -CompactMode $true) -join ' '
+        $compact = @(Build-SingleAppArgs -Serial '192.168.1.100:5555' -Package 'com.ss.android.ugc.aweme' -Title '抖音' -CompactMode $true) -join ' '
         Assert-True ($compact -like '*--video-buffer=40 --audio-buffer=100 --always-on-top --window-width=360 --window-height=640 --start-app=+com.ss.android.ugc.aweme*') '无线精简含视频缓冲'
         Assert-True ($base -notlike '*--video-buffer*') 'USB 单应用不含视频缓冲'
-        $h265 = @(Build-SingleAppArgs -Serial '192.168.1.49:5555' -Package 'com.a.b' -Title 'A' -VideoCodec 'h265' -WifiVideoBuffer 0) -join ' '
+        $h265 = @(Build-SingleAppArgs -Serial '192.168.1.100:5555' -Package 'com.a.b' -Title 'A' -VideoCodec 'h265' -WifiVideoBuffer 0) -join ' '
         Assert-True ($h265 -like '*--video-codec=h265*') '可选编码器 h265'
         Assert-True ($h265 -notlike '*--video-buffer*') 'WifiVideoBuffer=0 不传视频缓冲'
         $noAudio = @(Build-SingleAppArgs -Serial 'ABC123' -Package 'com.phoenix.read' -Title '红果免费短剧' -NoAudio) -join ' '
@@ -261,29 +261,29 @@ try {
     }
 
     Test-Case 'Build-FullScreenArgs Wi-Fi 普通/精简' {
-        $wifi = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.49:5555') -join ' '
-        Assert-Equal '--tcpip=192.168.1.49:5555 --max-fps=30 -b 8M -m 1280 --video-buffer=40 --audio-buffer=100 --window-title="手机投屏 无线"' $wifi 'Wi-Fi 普通'
-        $wifiCompact = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.49:5555' -CompactMode $true) -join ' '
-        Assert-Equal '--tcpip=192.168.1.49:5555 --max-fps=30 -b 4M -m 1024 --video-buffer=40 --audio-buffer=100 --window-title="手机投屏 无线" --always-on-top --window-width=360 --window-height=640' $wifiCompact 'Wi-Fi 精简'
-        $wifiNoAudio = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.49:5555' -NoAudio) -join ' '
-        Assert-Equal '--tcpip=192.168.1.49:5555 --max-fps=30 -b 8M -m 1280 --video-buffer=40 --no-audio --window-title="手机投屏 无线"' $wifiNoAudio 'Wi-Fi NoAudio'
-        $wifiH265 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.49:5555' -VideoCodec 'h265' -WifiVideoBuffer 50) -join ' '
-        Assert-Equal '--tcpip=192.168.1.49:5555 --max-fps=30 -b 8M -m 1280 --video-codec=h265 --video-buffer=50 --audio-buffer=100 --window-title="手机投屏 无线"' $wifiH265 'Wi-Fi h265 + 50ms 缓冲'
+        $wifi = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555') -join ' '
+        Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 8M -m 1280 --video-buffer=40 --audio-buffer=100 --window-title="手机投屏 无线"' $wifi 'Wi-Fi 普通'
+        $wifiCompact = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -CompactMode $true) -join ' '
+        Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 4M -m 1024 --video-buffer=40 --audio-buffer=100 --window-title="手机投屏 无线" --always-on-top --window-width=360 --window-height=640' $wifiCompact 'Wi-Fi 精简'
+        $wifiNoAudio = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -NoAudio) -join ' '
+        Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 8M -m 1280 --video-buffer=40 --no-audio --window-title="手机投屏 无线"' $wifiNoAudio 'Wi-Fi NoAudio'
+        $wifiH265 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -VideoCodec 'h265' -WifiVideoBuffer 50) -join ' '
+        Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 8M -m 1280 --video-codec=h265 --video-buffer=50 --audio-buffer=100 --window-title="手机投屏 无线"' $wifiH265 'Wi-Fi h265 + 50ms 缓冲'
         Assert-Throws { Build-FullScreenArgs -Mode 'wifi' -Tcpip 'bad ip' } '非法 tcpip'
     }
 
     Test-Case 'Test-IsWirelessSerial 与 Parse-WlanIpFromAddrOutput' {
-        Assert-True (Test-IsWirelessSerial -Serial '192.168.1.49:5555') 'IP:端口 识别为无线'
+        Assert-True (Test-IsWirelessSerial -Serial '192.168.1.100:5555') 'IP:端口 识别为无线'
         Assert-True (-not (Test-IsWirelessSerial -Serial 'ABC12345')) 'USB 序列号非无线'
         Assert-True (-not (Test-IsWirelessSerial -Serial '')) '空串非无线'
 
         $wlanSample = @(
             '35: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP',
             '    inet 127.0.0.1/8 scope host lo',
-            '    inet 192.168.1.49/24 brd 192.168.1.255 scope global wlan0',
+            '    inet 192.168.1.100/24 brd 192.168.1.255 scope global wlan0',
             '       valid_lft 86000sec preferred_lft 86000sec'
         ) -join "`n"
-        Assert-Equal '192.168.1.49' (Parse-WlanIpFromAddrOutput -Output $wlanSample) '提取 wlan0 IPv4 并跳过 127.0.0.1'
+        Assert-Equal '192.168.1.100' (Parse-WlanIpFromAddrOutput -Output $wlanSample) '提取 wlan0 IPv4 并跳过 127.0.0.1'
         Assert-True ($null -eq (Parse-WlanIpFromAddrOutput -Output 'Device "wlan0" does not exist.')) '无 IP 返回 null'
     }
 
@@ -412,7 +412,7 @@ try {
     Test-Case 'Write-SessionFile/Read-SessionFile 多会话往返与损坏' {
         $p = Join-Path $tmpRoot 'session.json'
         $r1 = [pscustomobject]@{ pid = 888; startTicks = [long]12345; kind = 'single'; package = 'com.a.b'; title = '测试'; serial = 'ABC'; audio = $true }
-        $r2 = [pscustomobject]@{ pid = 889; startTicks = [long]67890; kind = 'wifi-full'; package = ''; title = '手机投屏 无线'; serial = '192.168.1.49:5555'; audio = $false }
+        $r2 = [pscustomobject]@{ pid = 889; startTicks = [long]67890; kind = 'wifi-full'; package = ''; title = '手机投屏 无线'; serial = '192.168.1.100:5555'; audio = $false }
         Write-SessionFile -Path $p -Records @($r1, $r2)
         $all = @(Read-SessionFile -Path $p)
         Assert-Equal 2 $all.Count '读取 2 条'
@@ -466,7 +466,7 @@ try {
         $p = Join-Path $tmpRoot 'session-pascal.json'
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
         $r1 = [pscustomobject]@{ ProcessId = 501; StartTicks = [long]11; Kind = 'single'; Package = 'com.a.b'; Title = 'A'; Serial = 'ABC'; Audio = $true }
-        $r2 = [pscustomobject]@{ ProcessId = 502; StartTicks = [long]22; Kind = 'wifi-full'; Package = ''; Title = '无线'; Serial = '192.168.1.49:5555'; Audio = $false }
+        $r2 = [pscustomobject]@{ ProcessId = 502; StartTicks = [long]22; Kind = 'wifi-full'; Package = ''; Title = '无线'; Serial = '192.168.1.100:5555'; Audio = $false }
         $badAudio = [pscustomobject]@{ pid = 503; startTicks = [long]33; kind = 'single'; package = 'com.c.d'; title = 'C'; serial = 'ABC'; audio = 'false' }
         Write-SessionFile -Path $p -Records @($r1, $r2, $badAudio)
         $all = @(Read-SessionFile -Path $p)
@@ -585,7 +585,7 @@ for ($i = 1; $i -le $Count; $i++) {
             'List of devices attached',
             '',
             "ABC12345`tdevice",
-            "192.168.1.49:5555`tdevice product:demo model:phone",
+            "192.168.1.100:5555`tdevice product:demo model:phone",
             "DEAD0001`toffline",
             "UNAUTH01`tunauthorized",
             "FAKE0001`tdevice_extra",
@@ -594,11 +594,11 @@ for ($i = 1; $i -le $Count; $i++) {
         $s1 = @(Parse-AdbDevicesOutput -Output $text)
         Assert-Equal 2 $s1.Count '字符串输入只保留去重后的在线设备'
         Assert-Equal 'ABC12345' $s1[0] '首个 USB 序列号'
-        Assert-Equal '192.168.1.49:5555' $s1[1] '无线序列号'
+        Assert-Equal '192.168.1.100:5555' $s1[1] '无线序列号'
 
-        $s2 = @(Parse-AdbDevicesOutput -Output @('List of devices attached', "192.168.1.49:5555`tdevice"))
+        $s2 = @(Parse-AdbDevicesOutput -Output @('List of devices attached', "192.168.1.100:5555`tdevice"))
         Assert-Equal 1 $s2.Count '数组输入单设备'
-        Assert-Equal '192.168.1.49:5555' $s2[0] '单设备值'
+        Assert-Equal '192.168.1.100:5555' $s2[0] '单设备值'
 
         Assert-Equal 0 @(Parse-AdbDevicesOutput -Output $null).Count 'null 返回空数组'
         Assert-Equal 0 @(Parse-AdbDevicesOutput -Output '').Count '空串返回空数组'
@@ -634,36 +634,36 @@ for ($i = 1; $i -le $Count; $i++) {
     }
 
     Test-Case 'Build-SingleAppArgs 与 Build-FullScreenArgs 支持防息屏参数' {
-        $a1 = @(Build-SingleAppArgs -Serial '192.168.1.49:5555' -Package 'com.phoenix.read' -ScreenOffTimeout 3600)
+        $a1 = @(Build-SingleAppArgs -Serial '192.168.1.100:5555' -Package 'com.phoenix.read' -ScreenOffTimeout 3600)
         Assert-True ($a1 -contains '--screen-off-timeout=3600') '单应用含 --screen-off-timeout=3600'
 
-        $a2 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.49:41157' -ScreenOffTimeout 7200)
+        $a2 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:41157' -ScreenOffTimeout 7200)
         Assert-True ($a2 -contains '--screen-off-timeout=7200') '无线整屏含 --screen-off-timeout=7200'
-        Assert-True ($a2 -contains '--tcpip=192.168.1.49:41157') '支持 mDNS 动态端口无线整屏'
+        Assert-True ($a2 -contains '--tcpip=192.168.1.100:41157') '支持 mDNS 动态端口无线整屏'
     }
 
     Test-Case 'Parse-AdbMdnsServices 解析并按同 IP 与 TLS 优先排序' {
         $mdnsText = @(
             'List of discovered mdns services',
             "adb-OTHER-111`t_adb-tls-connect._tcp`t192.168.1.88:39999",
-            "adb-PHONE-222`t_adb._tcp`t192.168.1.49:5555",
-            "adb-PHONE-222`t_adb-tls-connect._tcp`t192.168.1.49:41157",
+            "adb-PHONE-222`t_adb._tcp`t192.168.1.100:5555",
+            "adb-PHONE-222`t_adb-tls-connect._tcp`t192.168.1.100:41157",
             "adb-LOCAL-333`t_adb-tls-connect._tcp`t127.0.0.1:41158",
-            "adb-PHONE-222`t_adb-tls-connect._tcp`t192.168.1.49:41157"
+            "adb-PHONE-222`t_adb-tls-connect._tcp`t192.168.1.100:41157"
         ) -join "`r`n"
-        $res = @(Parse-AdbMdnsServices -Output $mdnsText -PreferredTcpip '192.168.1.49:5555')
+        $res = @(Parse-AdbMdnsServices -Output $mdnsText -PreferredTcpip '192.168.1.100:5555')
         Assert-Equal 3 $res.Count '去重并过滤回环后剩 3 条'
-        Assert-Equal '192.168.1.49:41157' $res[0].Address '同 IP 且 TLS 服务排第一'
+        Assert-Equal '192.168.1.100:41157' $res[0].Address '同 IP 且 TLS 服务排第一'
         Assert-True $res[0].IsTls '首条为 TLS'
-        Assert-Equal '192.168.1.49:5555' $res[1].Address '同 IP 普通 tcpip 排第二'
+        Assert-Equal '192.168.1.100:5555' $res[1].Address '同 IP 普通 tcpip 排第二'
         Assert-Equal '192.168.1.88:39999' $res[2].Address '其它 IP 的 TLS 排第三'
         Assert-Equal 0 @(Parse-AdbMdnsServices -Output '').Count '空输入返回空数组'
     }
 
     Test-Case 'Select-OnlineWirelessSerial 优先配置地址并兼容 mDNS 动态端口' {
-        Assert-Equal '192.168.1.49:5555' (Select-OnlineWirelessSerial -Serials @('USB123', '192.168.1.49:41157', '192.168.1.49:5555') -ConfiguredTcpip '192.168.1.49:5555') '优先匹配配置地址'
-        Assert-Equal '192.168.1.49:41157' (Select-OnlineWirelessSerial -Serials @('USB123', '192.168.1.49:41157') -ConfiguredTcpip '192.168.1.49:5555') '无 5555 时选择在线 mDNS 动态端口'
-        Assert-Equal $null (Select-OnlineWirelessSerial -Serials @('USB123') -ConfiguredTcpip '192.168.1.49:5555') '仅 USB 时返回 null'
+        Assert-Equal '192.168.1.100:5555' (Select-OnlineWirelessSerial -Serials @('USB123', '192.168.1.100:41157', '192.168.1.100:5555') -ConfiguredTcpip '192.168.1.100:5555') '优先匹配配置地址'
+        Assert-Equal '192.168.1.100:41157' (Select-OnlineWirelessSerial -Serials @('USB123', '192.168.1.100:41157') -ConfiguredTcpip '192.168.1.100:5555') '无 5555 时选择在线 mDNS 动态端口'
+        Assert-Equal $null (Select-OnlineWirelessSerial -Serials @('USB123') -ConfiguredTcpip '192.168.1.100:5555') '仅 USB 时返回 null'
     }
 
     Test-Case 'ConvertTo-AppConfig 支持 maxFps 与 Build-SingleAppArgs -MaxFps' {
@@ -675,9 +675,9 @@ for ($i = 1; $i -le $Count; $i++) {
         Assert-Equal 60 $c3.MaxFps '过大值回退默认 60'
         $a30 = @(Build-SingleAppArgs -Serial 'ABC123' -Package 'com.phoenix.read' -MaxFps 30)
         Assert-True ($a30 -contains '--max-fps=30') '传入 MaxFps=30 生效'
-        $w60 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.49:5555' -MaxFps 60)
+        $w60 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -MaxFps 60)
         Assert-True ($w60 -contains '--max-fps=60') '无线整屏普通模式支持 MaxFps=60'
-        $wCompact60 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.49:5555' -CompactMode $true -MaxFps 60)
+        $wCompact60 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -CompactMode $true -MaxFps 60)
         Assert-True ($wCompact60 -contains '--max-fps=30') '无线整屏精简模式仍封顶 30fps'
         $u30 = @(Build-FullScreenArgs -Mode 'usb' -Serial 'ABC123' -MaxFps 30)
         Assert-True ($u30 -contains '--max-fps=30') 'USB 整屏支持 MaxFps=30'
@@ -697,13 +697,13 @@ for ($i = 1; $i -le $Count; $i++) {
 
     Test-Case 'Set-StreamOptionsInConfig 原子写回并校验参数' {
         $cfgPath = Join-Path $tmpRoot 'stream-opts-config.json'
-        [System.IO.File]::WriteAllText($cfgPath, '{"tcpip":"192.168.1.49:5555","alwaysOnTop":true}', (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllText($cfgPath, '{"tcpip":"192.168.1.100:5555","alwaysOnTop":true}', (New-Object System.Text.UTF8Encoding($false)))
         Set-StreamOptionsInConfig -ConfigFile $cfgPath -MaxFps 30 -VideoCodec 'h265' -WifiVideoBuffer 120
         $loaded = Get-AppConfig -Path $cfgPath
         Assert-Equal 30 $loaded.MaxFps '写回 maxFps'
         Assert-Equal 'h265' $loaded.VideoCodec '写回 videoCodec'
         Assert-Equal 120 $loaded.WifiVideoBuffer '写回 wifiVideoBuffer'
-        Assert-Equal '192.168.1.49:5555' $loaded.Tcpip '保留原 tcpip 字段'
+        Assert-Equal '192.168.1.100:5555' $loaded.Tcpip '保留原 tcpip 字段'
         Assert-Throws { Set-StreamOptionsInConfig -ConfigFile $cfgPath -MaxFps 10 -VideoCodec 'h265' -WifiVideoBuffer 120 } '非法 maxFps 抛错'
         Assert-Throws { Set-StreamOptionsInConfig -ConfigFile $cfgPath -MaxFps 60 -VideoCodec 'vp9' -WifiVideoBuffer 120 } '非法 videoCodec 抛错'
         Assert-Throws { Set-StreamOptionsInConfig -ConfigFile $cfgPath -MaxFps 60 -VideoCodec 'h265' -WifiVideoBuffer 600 } '非法 wifiVideoBuffer 抛错'

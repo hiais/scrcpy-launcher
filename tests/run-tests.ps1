@@ -792,9 +792,12 @@ for ($i = 1; $i -le $Count; $i++) {
         Assert-Equal 'auto' $cBad.Language '非法值回退 auto'
 
         Assert-Equal 'zh' (Resolve-UiLanguage -ConfiguredLanguage 'auto' -CultureName 'zh-CN') 'auto+zh-CN -> zh'
+        Assert-Equal 'zh' (Resolve-UiLanguage -ConfiguredLanguage 'auto' -CultureName 'zh-Hans-CN') 'auto+zh-Hans-CN -> zh'
         Assert-Equal 'en' (Resolve-UiLanguage -ConfiguredLanguage 'auto' -CultureName 'en-US') 'auto+en-US -> en'
         Assert-Equal 'en' (Resolve-UiLanguage -ConfiguredLanguage 'en' -CultureName 'zh-CN') '强制 en'
         Assert-Equal 'zh' (Resolve-UiLanguage -ConfiguredLanguage 'zh' -CultureName 'en-US') '强制 zh'
+        $sysCulture = Get-SystemUiCultureName
+        Assert-True ($sysCulture.Length -gt 0) 'Get-SystemUiCultureName 返回非空系统显示语言'
 
         $p = Join-Path $tmpRoot 'cfg-lang.json'
         [System.IO.File]::WriteAllText($p, '{"alwaysOnTop":true,"language":"auto"}', (New-Object System.Text.UTF8Encoding($false)))

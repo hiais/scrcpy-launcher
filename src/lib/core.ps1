@@ -432,6 +432,30 @@ function Get-StreamPresetList {
     )
 }
 
+function Get-SystemUiCultureName {
+    # PowerShell 5.1 的 CurrentUICulture 在多语言包/英文宿主下常回退为 en-US，
+    # 优先读取 Windows 实际用户显示语言（PreferredUILanguages → MuiCached → InstalledUICulture → CurrentUICulture）
+    try {
+        $pref = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'PreferredUILanguages' -ErrorAction SilentlyContinue).PreferredUILanguages
+        $first = @($pref | Where-Object { $_ -and ([string]$_).Trim() } | Select-Object -First 1)
+        if ($first.Count -gt 0) { return ([string]$first[0]).Trim() }
+    } catch {}
+    try {
+        $cached = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop\MuiCached' -Name 'MachinePreferredUILanguages' -ErrorAction SilentlyContinue).MachinePreferredUILanguages
+        $first = @($cached | Where-Object { $_ -and ([string]$_).Trim() } | Select-Object -First 1)
+        if ($first.Count -gt 0) { return ([string]$first[0]).Trim() }
+    } catch {}
+    try {
+        $inst = [System.Globalization.CultureInfo]::InstalledUICulture.Name
+        if ($inst) { return $inst }
+    } catch {}
+    try {
+        return [System.Globalization.CultureInfo]::CurrentUICulture.Name
+    } catch {
+        return ''
+    }
+}
+
 function Resolve-UiLanguage {
     param(
         [string]$ConfiguredLanguage = 'auto',
@@ -441,7 +465,7 @@ function Resolve-UiLanguage {
     if ($lg -eq 'zh' -or $lg -eq 'en') { return $lg }
     $cn = $CultureName
     if (-not $cn) {
-        try { $cn = [System.Globalization.CultureInfo]::CurrentUICulture.Name } catch { $cn = '' }
+        $cn = Get-SystemUiCultureName
     }
     if ($cn -and $cn.Trim().ToLower().StartsWith('zh')) { return 'zh' }
     return 'en'

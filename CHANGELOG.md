@@ -2,7 +2,7 @@
 
 格式参考 Keep a Changelog；仓库根目录 `VERSION` 为当前版本号。发布流程：更新 `VERSION` → 在下方新建同名标题 `## [x.y.z] - YYYY-MM-DD` → 提交后打 `vX.Y.Z` tag。`scripts\verify.ps1` 会校验两者一致。
 
-## [未发布]
+## [0.5.0] - 2026-12-20
 
 ### 新增
 - 开源便携发布与自动探测：`core.ps1` 移除本机硬编码路径与 IP，新增 `Resolve-ToolPaths`（按 `config.json` → 内置 `bin\scrcpy\` → 系统 `PATH` 自动解析，并优先复用 `scrcpy` 同目录 `adb.exe`）及首次缺失 `config.json` 自动初始化；新增 `scripts\build-release.ps1`、`install-shortcuts.cmd`、MIT `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 GitHub Actions CI/Release 自动打包流程。

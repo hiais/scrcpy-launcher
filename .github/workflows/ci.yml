@@ -13,7 +13,7 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check PowerShell syntax and UTF-8 BOM
         shell: powershell
@@ -95,7 +95,14 @@ jobs:
             if ($dirtyEntries.Count -gt 0) {
               throw ("Dirty build artifacts found in ZIP: " + ($dirtyEntries -join ', '))
             }
-            foreach ($req in @('scrcpy-launcher/scrcpy-launcher.exe', 'scrcpy-launcher/bin/scrcpy/scrcpy.exe')) {
+            foreach ($req in @(
+              'scrcpy-launcher/scrcpy-launcher.exe',
+              'scrcpy-launcher/bin/scrcpy/scrcpy.exe',
+              'scrcpy-launcher/THIRD_PARTY_NOTICES.md',
+              'scrcpy-launcher/licenses/Apache-2.0.txt',
+              'scrcpy-launcher/licenses/LGPL-2.1.txt',
+              'scrcpy-launcher/licenses/zlib.txt'
+            )) {
               if ($names -notcontains $req) { throw "Missing required entry in ZIP: $req" }
             }
             Write-Output ("OK: Portable ZIP smoke test passed (" + $names.Count + " entries).")

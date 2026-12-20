@@ -18,7 +18,7 @@ jobs:
   build-and-release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Verify tag matches VERSION and CHANGELOG
         shell: powershell
@@ -62,7 +62,7 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version $env:RELEASE_VERSION -ScrcpyVersion $scrcpyVer -OutputDir dist
 
       - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scrcpy-launcher-v${{ steps.ver.outputs.version }}-win64
           path: |
@@ -71,7 +71,7 @@ jobs:
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           generate_release_notes: true
           files: |

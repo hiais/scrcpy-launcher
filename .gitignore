@@ -1,0 +1,11 @@
+data/
+bin/
+dist/
+*.tmp
+*.log
+config.json
+scrcpy-launcher.exe
+shortcuts/*.lnk
+.trae/
+design/
+.screenshots/

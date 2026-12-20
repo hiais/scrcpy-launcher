@@ -1,0 +1,59 @@
+name: Release Portable ZIP
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      scrcpy_version:
+        description: 'Official Genymobile/scrcpy version (e.g. 5.1 or latest)'
+        required: false
+        default: '5.1'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run unit tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
+
+      - name: Resolve version
+        id: ver
+        shell: powershell
+        run: |
+          $v = (Get-Content -LiteralPath VERSION -Raw -Encoding UTF8).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(.+)$') {
+            $v = $Matches[1]
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output "Release version: $v"
+
+      - name: Build portable ZIP
+        shell: powershell
+        run: |
+          $scrcpyVer = if ('${{ inputs.scrcpy_version }}') { '${{ inputs.scrcpy_version }}' } else { '5.1' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version '${{ steps.ver.outputs.version }}' -ScrcpyVersion $scrcpyVer -OutputDir dist
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: scrcpy-launcher-v${{ steps.ver.outputs.version }}-win64
+          path: |
+            dist/*.zip
+            dist/*.sha256
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.zip
+            dist/*.sha256

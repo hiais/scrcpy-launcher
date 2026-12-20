@@ -1,0 +1,6 @@
+ * Settings                        com.android.settings
+ - 红果免费短剧                     com.phoenix.read
+ - 抖音                           com.ss.android.ugc.aweme
+ * Camera                          com.oplus.camera
+random noise line without format
+ - BrokenNoPackage

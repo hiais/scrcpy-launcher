@@ -1,0 +1,13 @@
+{
+  "scrcpy": "bin\\scrcpy\\scrcpy.exe",
+  "adb": "bin\\scrcpy\\adb.exe",
+  "tcpip": "",
+  "pinned": [],
+  "alwaysOnTop": true,
+  "compactMode": false,
+  "refreshHours": 24,
+  "maxFps": 60,
+  "wifiVideoBuffer": 40,
+  "videoCodec": "",
+  "screenOffTimeout": 3600
+}

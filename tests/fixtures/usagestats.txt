@@ -1,0 +1,7 @@
+ACTIVITY MANAGER USAGE STATS
+  type=ACTIVITY_RESUMED package=com.ss.android.ugc.aweme
+  type=ACTIVITY_RESUMED package=com.ss.android.ugc.aweme
+  type=ACTIVITY_PAUSED package=com.phoenix.read
+  type=ACTIVITY_RESUMED package=com.unknown.app
+  type=ACTIVITY_RESUMED package=com.phoenix.read
+  type=ACTIVITY_RESUMED package=com.android.settings

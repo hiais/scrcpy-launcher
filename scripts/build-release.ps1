@@ -59,6 +59,13 @@ try {
             Copy-Item -LiteralPath $srcSf -Destination (Join-Path $pkgScripts $sf) -Force
         }
     }
+    # README 内引用的界面预览与演示图一并打包，避免包内文档图片失效
+    $pkgDocs = Join-Path $pkgRoot 'docs'
+    $docsImages = Join-Path $root 'docs\images'
+    if (Test-Path -LiteralPath $docsImages) {
+        New-Item -ItemType Directory -Path $pkgDocs -Force | Out-Null
+        Copy-Item -LiteralPath $docsImages -Destination $pkgDocs -Recurse -Force
+    }
     foreach ($rf in @('install-shortcuts.cmd', 'config.example.json', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'THIRD_PARTY_NOTICES.md')) {
         $srcRf = Join-Path $root $rf
         if (Test-Path -LiteralPath $srcRf) {

@@ -14,6 +14,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Check PowerShell syntax and UTF-8 BOM
         shell: powershell
@@ -98,10 +100,15 @@ jobs:
             foreach ($req in @(
               'scrcpy-launcher/scrcpy-launcher.exe',
               'scrcpy-launcher/bin/scrcpy/scrcpy.exe',
+              'scrcpy-launcher/README.md',
+              'scrcpy-launcher/CHANGELOG.md',
+              'scrcpy-launcher/LICENSE',
               'scrcpy-launcher/THIRD_PARTY_NOTICES.md',
+              'scrcpy-launcher/docs/images/demo.gif',
+              'scrcpy-launcher/docs/images/chooser.png',
               'scrcpy-launcher/licenses/Apache-2.0.txt',
               'scrcpy-launcher/licenses/LGPL-2.1.txt',
-              'scrcpy-launcher/licenses/zlib.txt'
+              'scrcpy-launcher/licenses/SDL3.txt'
             )) {
               if ($names -notcontains $req) { throw "Missing required entry in ZIP: $req" }
             }

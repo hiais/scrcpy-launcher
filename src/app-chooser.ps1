@@ -3835,13 +3835,26 @@ function Update-Layout {
     $footerHints.Size = New-Object System.Drawing.Size(96, 28)
     $footerInfo.Location = New-Object System.Drawing.Point(108, 4)
     $footerInfo.Size = New-Object System.Drawing.Size([Math]::Max(60, $rightW - 108), 28)
+    $singleLineH = 20
+    try { $singleLineH = [System.Windows.Forms.TextRenderer]::MeasureText('测Ag', $fontSub).Height } catch {}
+    $bannerH = [Math]::Max(32, ($singleLineH + 12))
+    if ($script:offlineVisible -and $offlineLabel.Text) {
+        $labelW = [Math]::Max(40, $rightW - 44)
+        $measureH = $singleLineH
+        try {
+            $measured = [System.Windows.Forms.TextRenderer]::MeasureText($offlineLabel.Text, $fontSub, (New-Object System.Drawing.Size($labelW, 400)), [System.Windows.Forms.TextFormatFlags]::WordBreak)
+            $measureH = $measured.Height
+        } catch {}
+        # 超过单行时扩展为两行高度，超长文本由省略号与 tooltip 兜底
+        if ($measureH -gt ($singleLineH + 4)) { $bannerH = [Math]::Max(50, ($singleLineH * 2) + 14) }
+    }
     $bannerY = $margin + 38 + $gap
     $offlineBanner.Location = New-Object System.Drawing.Point($rightX, $bannerY)
-    $offlineBanner.Size = New-Object System.Drawing.Size($rightW, 32)
+    $offlineBanner.Size = New-Object System.Drawing.Size($rightW, $bannerH)
     $offlineLabel.Location = New-Object System.Drawing.Point(32, 6)
-    $offlineLabel.Size = New-Object System.Drawing.Size([Math]::Max(40, $rightW - 44), 20)
+    $offlineLabel.Size = New-Object System.Drawing.Size([Math]::Max(40, $rightW - 44), ($bannerH - 12))
     $listTop = $bannerY
-    if ($script:offlineVisible) { $listTop = $bannerY + 32 + 8 }
+    if ($script:offlineVisible) { $listTop = $bannerY + $bannerH + 8 }
     $listBottom = $h - $margin - $footerH - $gap
     $listH = $listBottom - $listTop
     if ($listH -lt 80) { $listH = 80 }
@@ -4187,8 +4200,13 @@ function Show-InlineNotice {
     param([string]$Text, [string]$Kind = 'warning')
     if (-not $Text) { return }
     Set-NoticeStyle $Kind
+    $oldText = [string]$offlineLabel.Text
     $offlineLabel.Text = $Text
-    $changed = (-not $script:offlineVisible)
+    if ($tip) {
+        $tip.SetToolTip($offlineLabel, $Text)
+        $tip.SetToolTip($offlineBanner, $Text)
+    }
+    $changed = (-not $script:offlineVisible) -or ($oldText -ne $Text)
     $script:offlineVisible = $true
     $script:noticeKind = $Kind
     $offlineBanner.Visible = $true

@@ -19,11 +19,38 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check PowerShell syntax and UTF-8 BOM
+        shell: powershell
+        run: |
+          $files = @(Get-ChildItem -Recurse -Filter '*.ps1' -File | Where-Object { $_.FullName -notmatch '\\\.git\\' })
+          $failed = 0
+          foreach ($f in $files) {
+            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+            if (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) {
+              Write-Error ("Missing UTF-8 BOM: " + $f.FullName)
+              $failed++
+            }
+            $tokens = $null; $err = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$err)
+            if ($err -and $err.Count -gt 0) {
+              foreach ($e in $err) { Write-Error ("$($f.Name):L$($e.Extent.StartLineNumber) $($e.Message)") }
+              $failed++
+            }
+          }
+          if ($failed -gt 0) { exit 1 }
+          Write-Output "OK: $($files.Count) PowerShell scripts passed syntax and BOM check."
 
       - name: Verify tag matches VERSION and CHANGELOG
         shell: powershell
         run: |
           $ver = (Get-Content -LiteralPath VERSION -Raw -Encoding UTF8).Trim()
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') {
+            Write-Error ("Invalid VERSION format: [$ver] (expected x.y.z)")
+            exit 1
+          }
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(.+)$') {
             if ($Matches[1] -ne $ver) {
               Write-Error ("Tag v{0} does not match VERSION {1}" -f $Matches[1], $ver)

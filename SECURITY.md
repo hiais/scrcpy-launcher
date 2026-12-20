@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest release on `main` (currently the `0.5.x` series). Older releases may not receive fixes.
+Security fixes are applied to the latest release on `main`. Older releases may not receive fixes.
 
 ## Reporting a Vulnerability
 

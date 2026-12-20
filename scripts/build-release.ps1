@@ -15,7 +15,7 @@ if (-not $Version) {
     if (-not (Test-Path -LiteralPath $verFile)) { throw "未找到 VERSION 文件: $verFile" }
     $Version = ([System.IO.File]::ReadAllText($verFile, [System.Text.Encoding]::UTF8)).Trim()
 }
-if ($Version -notmatch '^\d+\.\d+\.\d+') {
+if ($Version -notmatch '^\d+\.\d+\.\d+$') {
     throw "非法版本号: $Version"
 }
 
@@ -34,6 +34,9 @@ if ($ScrcpyVersion -eq 'latest') {
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Genymobile/scrcpy/releases/latest' -Headers $headers
     $tag = [string]$rel.tag_name
     if ($tag -match '^v?(.+)$') { $ScrcpyVersion = $Matches[1] }
+}
+if ($ScrcpyVersion -notmatch '^\d+\.\d+(\.\d+)?$') {
+    throw "非法 scrcpy 版本号: $ScrcpyVersion"
 }
 $scrcpyVerClean = $ScrcpyVersion.TrimStart('v')
 Write-Output ("=== build-release: scrcpy-launcher v{0} (scrcpy v{1}) ===" -f $Version, $scrcpyVerClean)
@@ -55,27 +58,31 @@ try {
     New-Item -ItemType Directory -Path $pkgScripts -Force | Out-Null
     foreach ($sf in @('install-shortcuts.ps1', 'doctor.ps1', 'launch.vbs')) {
         $srcSf = Join-Path $root ('scripts\' + $sf)
-        if (Test-Path -LiteralPath $srcSf) {
-            Copy-Item -LiteralPath $srcSf -Destination (Join-Path $pkgScripts $sf) -Force
+        if (-not (Test-Path -LiteralPath $srcSf -PathType Leaf)) {
+            throw "缺少发布所需脚本: scripts\$sf"
         }
+        Copy-Item -LiteralPath $srcSf -Destination (Join-Path $pkgScripts $sf) -Force
     }
     # README 内引用的界面预览与演示图一并打包，避免包内文档图片失效
     $pkgDocs = Join-Path $pkgRoot 'docs'
     $docsImages = Join-Path $root 'docs\images'
-    if (Test-Path -LiteralPath $docsImages) {
-        New-Item -ItemType Directory -Path $pkgDocs -Force | Out-Null
-        Copy-Item -LiteralPath $docsImages -Destination $pkgDocs -Recurse -Force
+    if (-not (Test-Path -LiteralPath $docsImages -PathType Container)) {
+        throw '缺少 docs\images 目录，无法生成包含文档图片的发布包'
     }
+    New-Item -ItemType Directory -Path $pkgDocs -Force | Out-Null
+    Copy-Item -LiteralPath $docsImages -Destination $pkgDocs -Recurse -Force
     # 第三方完整许可文本一并打包，满足 Apache-2.0 / LGPL-2.1 / zlib 分发要求
     $licensesSrc = Join-Path $root 'licenses'
-    if (Test-Path -LiteralPath $licensesSrc) {
-        Copy-Item -LiteralPath $licensesSrc -Destination $pkgRoot -Recurse -Force
+    if (-not (Test-Path -LiteralPath $licensesSrc -PathType Container)) {
+        throw '缺少 licenses 目录，无法生成包含完整第三方许可文本的发布包'
     }
+    Copy-Item -LiteralPath $licensesSrc -Destination $pkgRoot -Recurse -Force
     foreach ($rf in @('install-shortcuts.cmd', 'config.example.json', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'THIRD_PARTY_NOTICES.md')) {
         $srcRf = Join-Path $root $rf
-        if (Test-Path -LiteralPath $srcRf) {
-            Copy-Item -LiteralPath $srcRf -Destination (Join-Path $pkgRoot $rf) -Force
+        if (-not (Test-Path -LiteralPath $srcRf -PathType Leaf)) {
+            throw "缺少发布所需文件: $rf"
         }
+        Copy-Item -LiteralPath $srcRf -Destination (Join-Path $pkgRoot $rf) -Force
     }
 
     # 2. 准备官方 scrcpy-win64

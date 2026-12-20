@@ -19,24 +19,26 @@ jobs:
 
       - name: Check PowerShell syntax and UTF-8 BOM
         shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-syntax.ps1
+
+      - name: Lint GitHub Actions workflows (actionlint)
+        shell: powershell
         run: |
-          $files = @(Get-ChildItem -Recurse -Filter '*.ps1' -File | Where-Object { $_.FullName -notmatch '\\\.git\\' })
-          $failed = 0
-          foreach ($f in $files) {
-            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
-            if (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) {
-              Write-Error ("Missing UTF-8 BOM: " + $f.FullName)
-              $failed++
-            }
-            $tokens = $null; $err = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$err)
-            if ($err -and $err.Count -gt 0) {
-              foreach ($e in $err) { Write-Error ("$($f.Name):L$($e.Extent.StartLineNumber) $($e.Message)") }
-              $failed++
-            }
-          }
-          if ($failed -gt 0) { exit 1 }
-          Write-Output "OK: $($files.Count) PowerShell scripts passed syntax and BOM check."
+          $ErrorActionPreference = 'Stop'
+          $ver = '1.7.12'
+          $zipName = "actionlint_${ver}_windows_amd64.zip"
+          $expected = '6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9'
+          $dir = Join-Path $env:RUNNER_TEMP "actionlint-$ver"
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $zip = Join-Path $dir $zipName
+          Invoke-WebRequest -Uri "https://github.com/rhysd/actionlint/releases/download/v$ver/$zipName" -OutFile $zip -UseBasicParsing
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "actionlint SHA256 mismatch: expected $expected, got $actual" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          $wf = @(Get-ChildItem -LiteralPath '.github\workflows' -File | Where-Object { $_.Extension -in '.yml', '.yaml' } | ForEach-Object { $_.FullName })
+          if ($wf.Count -eq 0) { throw 'No workflow files found' }
+          & (Join-Path $dir 'actionlint.exe') -color $wf
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Check VERSION and CHANGELOG consistency
         shell: powershell

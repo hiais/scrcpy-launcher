@@ -24,24 +24,7 @@ jobs:
 
       - name: Check PowerShell syntax and UTF-8 BOM
         shell: powershell
-        run: |
-          $files = @(Get-ChildItem -Recurse -Filter '*.ps1' -File | Where-Object { $_.FullName -notmatch '\\\.git\\' })
-          $failed = 0
-          foreach ($f in $files) {
-            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
-            if (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) {
-              Write-Error ("Missing UTF-8 BOM: " + $f.FullName)
-              $failed++
-            }
-            $tokens = $null; $err = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$err)
-            if ($err -and $err.Count -gt 0) {
-              foreach ($e in $err) { Write-Error ("$($f.Name):L$($e.Extent.StartLineNumber) $($e.Message)") }
-              $failed++
-            }
-          }
-          if ($failed -gt 0) { exit 1 }
-          Write-Output "OK: $($files.Count) PowerShell scripts passed syntax and BOM check."
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-syntax.ps1
 
       - name: Verify tag matches VERSION and CHANGELOG
         shell: powershell

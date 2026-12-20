@@ -5,35 +5,16 @@ $root = Split-Path -Parent $PSScriptRoot
 $failed = 0
 
 Write-Output '=== verify: 1/4 脚本语法、BOM 与工作流固定 ==='
-$psFiles = @(Get-ChildItem -LiteralPath $root -Recurse -Filter '*.ps1' -File | Where-Object { $_.FullName -notmatch '\\\.git\\' })
-$bomMissing = @()
-$parseErrors = 0
-foreach ($f in $psFiles) {
-    $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
-    $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
-    if (-not $hasBom) { $bomMissing += $f.FullName }
-    $tokens = $null
-    $err = $null
-    [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$err)
-    if ($err -and $err.Count -gt 0) {
-        $parseErrors++
-        foreach ($e in $err) {
-            Write-Output ("  PARSE FAIL {0}:L{1} {2}" -f $f.Name, $e.Extent.StartLineNumber, $e.Message)
-        }
+$syntaxScript = Join-Path $PSScriptRoot 'check-syntax.ps1'
+if (-not (Test-Path -LiteralPath $syntaxScript -PathType Leaf)) {
+    Write-Output '[FAIL] 缺少 scripts\check-syntax.ps1'
+    $failed++
+} else {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $syntaxScript
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output '[FAIL] 脚本语法/BOM 检查未通过（scripts\check-syntax.ps1）'
+        $failed++
     }
-}
-if ($parseErrors -gt 0) {
-    Write-Output ("[FAIL] 语法错误 {0} 个" -f $parseErrors)
-    $failed++
-} else {
-    Write-Output ("[OK  ] {0} 个 .ps1 语法通过" -f $psFiles.Count)
-}
-if ($bomMissing.Count -gt 0) {
-    $names = @($bomMissing | ForEach-Object { Split-Path $_ -Leaf })
-    Write-Output ("[FAIL] 缺少 UTF-8 BOM: " + ($names -join ', '))
-    $failed++
-} else {
-    Write-Output '[OK  ] 全部 .ps1 为 UTF-8 with BOM'
 }
 
 $wfDir = Join-Path $root '.github\workflows'

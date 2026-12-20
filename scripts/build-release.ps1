@@ -57,7 +57,7 @@ try {
             Copy-Item -LiteralPath $srcSf -Destination (Join-Path $pkgScripts $sf) -Force
         }
     }
-    foreach ($rf in @('install-shortcuts.cmd', 'config.example.json', 'README.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'THIRD_PARTY_NOTICES.md')) {
+    foreach ($rf in @('install-shortcuts.cmd', 'config.example.json', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'VERSION', 'LICENSE', 'THIRD_PARTY_NOTICES.md')) {
         $srcRf = Join-Path $root $rf
         if (Test-Path -LiteralPath $srcRf) {
             Copy-Item -LiteralPath $srcRf -Destination (Join-Path $pkgRoot $rf) -Force

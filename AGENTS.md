@@ -69,5 +69,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-shortcuts.ps
 ## 排障入口
 
 - 日志：`data\logs\launcher.log`（1MB 轮转 `.log.1`），关注 `[launch]`、`[session]`、`[device]`、`[refresh]`、`[config]` 组件。
-- 先跑 `scripts\doctor.ps1`；再对照 `README.md` 的「排障」章节（虚拟屏旋转冻结见排障 10，要求 scrcpy >= 5.1）。
+- 先跑 `scripts\doctor.ps1`；再对照 `README.md` 的 Troubleshooting / 常见问题章节（虚拟屏旋转冻结问题要求 scrcpy >= 5.1，doctor 会对低版本给出提示）。
 - 调参数后的实际 argv 看 `-DryRun` 的 JSON 与日志 `[launch]`/`[dryrun]` 行。

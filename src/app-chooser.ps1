@@ -792,7 +792,9 @@ function Get-ActiveSessions {
             foreach ($r in @($state.Records)) {
                 $check = Test-SessionRecord -Record $r
                 if (-not $check.Valid) {
-                    Write-AppLog -Level WARN -Component 'session' -Message ("会话记录无效(" + $check.Reason + ")，已移除")
+                    if (-not $NoCleanup) {
+                        Write-AppLog -Level WARN -Component 'session' -Message ("会话记录无效(" + $check.Reason + ")，已移除")
+                    }
                     $dirty = $true
                     continue
                 }
@@ -814,7 +816,9 @@ function Get-ActiveSessions {
                         Audio      = [bool]$data.Audio
                     }
                 } catch {
-                    Write-AppLog -Level INFO -Component 'session' -Message ("会话已失效(pid=" + $data.ProcessId + ": " + $_.Exception.Message + ")，已移除")
+                    if (-not $NoCleanup) {
+                        Write-AppLog -Level INFO -Component 'session' -Message ("会话已失效(pid=" + $data.ProcessId + ": " + $_.Exception.Message + ")，已移除")
+                    }
                     $dirty = $true
                 }
             }

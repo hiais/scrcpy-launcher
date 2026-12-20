@@ -2,6 +2,11 @@
 
 格式参考 Keep a Changelog；仓库根目录 `VERSION` 为当前版本号。发布流程：更新 `VERSION` → 在下方新建同名标题 `## [x.y.z] - YYYY-MM-DD` → 提交后打 `vX.Y.Z` tag。`scripts\verify.ps1` 会校验两者一致。
 
+## [未发布]
+
+### 修复
+- 修复只读会话探测（托盘刷新调用 `Get-ActiveSessions -NoCleanup`）在存在陈旧会话记录时反复输出“已移除”日志但未实际清理 `session.json` 的问题：只读模式不再误报，陈旧/无效记录改由正常清理路径移除。
+
 ## [0.5.2] - 2026-12-20
 
 ### 修复

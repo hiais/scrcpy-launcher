@@ -9,6 +9,7 @@
 
 ### 变更
 - 公开仓库整理：新增 `.gitattributes` 统一跨平台行尾（`.ps1` / `.cmd` / `.vbs` 使用 CRLF，图片标记为二进制）；`ci.yml` 增加 `contents: read` 最小权限；`release.yml` 构建前校验 tag、`VERSION` 与 `CHANGELOG.md` 版本一致；便携包一并打包 `docs/images/` 修复包内 README 图片失效；`tests\run-tests.ps1` 示例 IP 改为中性地址；修正 `AGENTS.md` 中过时的排障章节指引。
+- 开源合规与社区文件：仓库与便携包新增 `licenses/`（Apache-2.0 / LGPL-2.1 / zlib 全文）并更新 `THIRD_PARTY_NOTICES.md`；GitHub Actions 固定到 commit SHA；新增 `SECURITY.md`、`CONTRIBUTING.md`、PR 模板与 `dependabot.yml`；README 与无线开启确认/提示补充 ADB 5555 仅限可信局域网的安全说明。
 
 ## [0.5.1] - 2026-12-20
 

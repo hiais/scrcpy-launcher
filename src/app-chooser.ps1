@@ -3955,6 +3955,7 @@ function Stop-DeviceProbe {
     $script:probeMdnsCandidate = ''
     $script:probeMdnsQueue = @()
     $script:probeNotifyOnFinish = $false
+    $script:probeDevicesOnly = $false
     if ($script:probeTimer) { $script:probeTimer.Stop() }
 }
 
@@ -3966,12 +3967,14 @@ function Set-FullScreenAvailability {
 }
 
 function Start-DeviceProbe {
+    param([switch]$DevicesOnly)
     if ($script:probeStage) { return }
     $now = [datetime]::UtcNow
     if (($now - $script:lastProbeAt).TotalMilliseconds -lt 1500) { return }
     $script:lastProbeAt = $now
     try {
         $script:probeStage = 'devices'
+        $script:probeDevicesOnly = [bool]$DevicesOnly
         $script:probeProc = Start-AdbAsync 'devices'
         $script:probeStartedAt = [datetime]::UtcNow
         $script:probeTimer.Start()
@@ -3979,6 +3982,7 @@ function Start-DeviceProbe {
         Write-AppLog -Level DEBUG -Component 'device' -Message ("设备可用性探测失败: " + $_.Exception.Message)
         $script:probeStage = ''
         $script:probeProc = $null
+        $script:probeDevicesOnly = $false
     }
 }
 
@@ -4628,6 +4632,14 @@ $script:sessionTimer.Add_Tick({
     Update-SessionUi
 })
 
+$script:devicePollTimer = New-Object System.Windows.Forms.Timer
+$script:devicePollTimer.Interval = 2000
+$script:devicePollTimer.Add_Tick({
+    if (-not $form.Visible) { return }
+    if ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Minimized) { return }
+    Start-DeviceProbe -DevicesOnly
+})
+
 $script:activationTimer = New-Object System.Windows.Forms.Timer
 $script:activationTimer.Interval = 50
 $script:activationTimer.Add_Tick({
@@ -4673,6 +4685,8 @@ $script:lastProbeAt = [datetime]::MinValue
 $script:probeMdnsCandidate = ''
 $script:probeMdnsQueue = @()
 $script:probeNotifyOnFinish = $false
+$script:probeDevicesOnly = $false
+$script:lastDeviceProbeLog = ''
 $script:probeTimer = New-Object System.Windows.Forms.Timer
 $script:probeTimer.Interval = 120
 $script:probeTimer.Add_Tick({
@@ -4766,7 +4780,7 @@ $script:probeTimer.Add_Tick({
     if ($usbList.Count -gt 0) { $script:usbSerial = [string]$usbList[0] }
     $wifiOnline = Select-OnlineWirelessSerial -Serials $serials -ConfiguredTcpip $tcpip
     $hasNet = [bool](-not [string]::IsNullOrEmpty($wifiOnline))
-    if ($stage -eq 'devices' -and -not $hasNet) {
+    if ($stage -eq 'devices' -and -not $hasNet -and -not $script:probeDevicesOnly) {
         $script:hasUsb = $hasUsb
         try {
             $script:probeStage = 'connect'
@@ -4819,9 +4833,14 @@ $script:probeTimer.Add_Tick({
     } else {
         $script:activeWifiSerial = ''
     }
+    $probeLogSig = ('{0}|{1}|{2}|{3}' -f $hasUsb, $hasNet, $script:activeWifiSerial, ($serials -join ','))
+    $stateChanged = ($hasUsb -ne $script:hasUsb) -or ($hasNet -ne $script:hasNet) -or ($probeLogSig -ne $script:lastDeviceProbeLog)
     Stop-DeviceProbe
-    Set-FullScreenAvailability -Usb $hasUsb -Wifi $hasNet
-    Write-AppLog -Level DEBUG -Component 'device' -Message ("设备可用性探测: usb={0} wifi={1} activeWifi={2} serials={3}" -f $hasUsb, $hasNet, $script:activeWifiSerial, ($serials -join ','))
+    if ($stateChanged) {
+        $script:lastDeviceProbeLog = $probeLogSig
+        Set-FullScreenAvailability -Usb $hasUsb -Wifi $hasNet
+        Write-AppLog -Level DEBUG -Component 'device' -Message ("设备可用性探测: usb={0} wifi={1} activeWifi={2} serials={3}" -f $hasUsb, $hasNet, $script:activeWifiSerial, ($serials -join ','))
+    }
     if ($notifyDone) {
         if ($hasNet) {
             Show-InlineNotice -Kind 'info' -Text (T 'info.wifi_connected' @($script:activeWifiSerial))
@@ -5021,6 +5040,7 @@ $form.Add_Shown({
     }
     Start-DeviceProbe
     $script:sessionTimer.Start()
+    $script:devicePollTimer.Start()
     if (-not $script:useEventWake) { $script:activationTimer.Start() }
     if ($script:startHidden) {
         $form.Opacity = 1
@@ -5263,6 +5283,7 @@ $form.Add_FormClosed({
     if ($script:fadeTimer) { $script:fadeTimer.Stop(); $script:fadeTimer.Dispose() }
     if ($script:spinTimer) { $script:spinTimer.Stop(); $script:spinTimer.Dispose() }
     if ($script:sessionTimer) { $script:sessionTimer.Stop(); $script:sessionTimer.Dispose() }
+    if ($script:devicePollTimer) { $script:devicePollTimer.Stop(); $script:devicePollTimer.Dispose() }
     if ($script:activationTimer) { $script:activationTimer.Stop(); $script:activationTimer.Dispose() }
     if ($script:wakeHost) { try { $script:wakeHost.Dispose() } catch {}; $script:wakeHost = $null }
     if ($script:refreshProc -or $script:refreshing) { try { Stop-BackgroundRefresh } catch {} }

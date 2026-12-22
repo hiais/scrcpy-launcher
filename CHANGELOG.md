@@ -4,6 +4,9 @@
 
 ## [未发布]
 
+### 变更
+- 无线投屏音频缓冲对齐：`Build-SingleAppArgs` 与 `Build-FullScreenArgs` 新增 `Resolve-AudioBufferMs`，无线模式下当 `wifiVideoBuffer > 100` 时将 `--audio-buffer` 对齐至 `Min(wifiVideoBuffer, 200)`（如 180ms 预设下音视频同为 180ms），减少无线抖动时声音早于画面断续；USB 模式及低缓冲预设保持 `100ms` 不变。
+
 ### 修复
 - 修复只读会话探测（托盘刷新调用 `Get-ActiveSessions -NoCleanup`）在存在陈旧会话记录时反复输出“已移除”日志但未实际清理 `session.json` 的问题：只读模式不再误报，陈旧/无效记录改由正常清理路径移除。
 

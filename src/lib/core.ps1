@@ -941,6 +941,17 @@ function Select-OnlineWirelessSerial {
     return [string]$list[0]
 }
 
+function Resolve-AudioBufferMs {
+    param(
+        [bool]$IsWireless = $false,
+        [int]$WifiVideoBuffer = 0
+    )
+    if ($IsWireless -and $WifiVideoBuffer -gt 100) {
+        return [Math]::Min($WifiVideoBuffer, 200)
+    }
+    return 100
+}
+
 function Build-SingleAppArgs {
     param(
         [Parameter(Mandatory = $true)][string]$Serial,
@@ -961,14 +972,20 @@ function Build-SingleAppArgs {
     $cleanTitle = Get-CleanTitle -Title $Title
     if (-not $cleanTitle) { $cleanTitle = $Package }
     $fps = if ($MaxFps -ge 15 -and $MaxFps -le 120) { $MaxFps } else { 60 }
+    $isWireless = Test-IsWirelessSerial -Serial $Serial
     $a = @('-s', ('"{0}"' -f $Serial))
     $a += @('--new-display', '--no-vd-system-decorations', ('--max-fps=' + $fps), '-b', '4M', '-m', '1024')
     $vc = if ($VideoCodec) { $VideoCodec.Trim().ToLower() } else { '' }
     if ($vc -in @('h264', 'h265', 'av1')) { $a += ('--video-codec=' + $vc) }
-    if ((Test-IsWirelessSerial -Serial $Serial) -and $WifiVideoBuffer -gt 0) {
+    if ($isWireless -and $WifiVideoBuffer -gt 0) {
         $a += ('--video-buffer=' + $WifiVideoBuffer)
     }
-    if ($NoAudio) { $a += '--no-audio' } else { $a += '--audio-buffer=100' }
+    if ($NoAudio) {
+        $a += '--no-audio'
+    } else {
+        $audioBuf = Resolve-AudioBufferMs -IsWireless $isWireless -WifiVideoBuffer $WifiVideoBuffer
+        $a += ('--audio-buffer=' + $audioBuf)
+    }
     if ($ScreenOffTimeout -gt 0) { $a += ('--screen-off-timeout=' + $ScreenOffTimeout) }
     $a += @(Build-WindowArgs -AlwaysOnTop $AlwaysOnTop -CompactMode $CompactMode)
     $a += ('--start-app=+{0}' -f $Package)
@@ -990,7 +1007,8 @@ function Build-FullScreenArgs {
         [int]$ScreenOffTimeout = 0,
         [string]$WindowTitle = ''
     )
-    $audioArgs = @('--audio-buffer=100')
+    $audioBuf = Resolve-AudioBufferMs -IsWireless ($Mode -eq 'wifi') -WifiVideoBuffer $WifiVideoBuffer
+    $audioArgs = @('--audio-buffer=' + $audioBuf)
     if ($NoAudio) { $audioArgs = @('--no-audio') }
     $vc = if ($VideoCodec) { $VideoCodec.Trim().ToLower() } else { '' }
     $codecArgs = @()

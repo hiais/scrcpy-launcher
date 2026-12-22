@@ -230,6 +230,13 @@ try {
         $h265 = @(Build-SingleAppArgs -Serial '192.168.1.100:5555' -Package 'com.a.b' -Title 'A' -VideoCodec 'h265' -WifiVideoBuffer 0) -join ' '
         Assert-True ($h265 -like '*--video-codec=h265*') '可选编码器 h265'
         Assert-True ($h265 -notlike '*--video-buffer*') 'WifiVideoBuffer=0 不传视频缓冲'
+        Assert-True ($h265 -like '*--audio-buffer=100*') 'WifiVideoBuffer=0 音频缓冲保持 100'
+        $wifiHighBuf = @(Build-SingleAppArgs -Serial '192.168.1.100:5555' -Package 'com.a.b' -Title 'A' -WifiVideoBuffer 180) -join ' '
+        Assert-True ($wifiHighBuf -like '*--video-buffer=180 --audio-buffer=180*') '无线高缓冲对齐音频缓冲 180'
+        $wifiCapBuf = @(Build-SingleAppArgs -Serial '192.168.1.100:5555' -Package 'com.a.b' -Title 'A' -WifiVideoBuffer 300) -join ' '
+        Assert-True ($wifiCapBuf -like '*--video-buffer=300 --audio-buffer=200*') '无线音频缓冲上限 200'
+        $usbHighBuf = @(Build-SingleAppArgs -Serial 'ABC123' -Package 'com.a.b' -Title 'A' -WifiVideoBuffer 180) -join ' '
+        Assert-True ($usbHighBuf -like '*--audio-buffer=100*') 'USB 音频缓冲不受 WifiVideoBuffer 影响'
         $noAudio = @(Build-SingleAppArgs -Serial 'ABC123' -Package 'com.phoenix.read' -Title '红果免费短剧' -NoAudio) -join ' '
         Assert-Equal '-s "ABC123" --new-display --no-vd-system-decorations --max-fps=60 -b 4M -m 1024 --no-audio --start-app=+com.phoenix.read --window-title="红果免费短剧"' $noAudio 'NoAudio'
         Assert-True ($noAudio -notlike '*--audio-buffer*') 'NoAudio 不含 audio-buffer'
@@ -269,6 +276,8 @@ try {
         Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 8M -m 1280 --video-buffer=40 --no-audio --window-title="手机投屏 无线"' $wifiNoAudio 'Wi-Fi NoAudio'
         $wifiH265 = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -VideoCodec 'h265' -WifiVideoBuffer 50) -join ' '
         Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 8M -m 1280 --video-codec=h265 --video-buffer=50 --audio-buffer=100 --window-title="手机投屏 无线"' $wifiH265 'Wi-Fi h265 + 50ms 缓冲'
+        $wifiHighBuf = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -VideoCodec 'h265' -WifiVideoBuffer 180) -join ' '
+        Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 8M -m 1280 --video-codec=h265 --video-buffer=180 --audio-buffer=180 --window-title="手机投屏 无线"' $wifiHighBuf 'Wi-Fi 180ms 缓冲对齐音频'
         Assert-Throws { Build-FullScreenArgs -Mode 'wifi' -Tcpip 'bad ip' } '非法 tcpip'
     }
 

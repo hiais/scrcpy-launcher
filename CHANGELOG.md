@@ -8,6 +8,7 @@
 - 无线投屏音频缓冲对齐：`Build-SingleAppArgs` 与 `Build-FullScreenArgs` 新增 `Resolve-AudioBufferMs`，无线模式下当 `wifiVideoBuffer > 100` 时将 `--audio-buffer` 对齐至 `Min(wifiVideoBuffer, 200)`（如 180ms 预设下音视频同为 180ms），减少无线抖动时声音早于画面断续；USB 模式及低缓冲预设保持 `100ms` 不变。
 
 ### 修复
+- 修复按住悬浮顶栏（或精简模式角标）拖拽/缩放时，悬浮栏频繁闪现抖动的问题：`MoveWindowOnly` 与 `SetWindowBoundsNoFrame` 补齐 `SWP_NOZORDER` 避免移动/缩放时把投屏窗口压到悬浮栏前方，并对 `MouseMove` 增加坐标/尺寸去重，切断 Z-Order 互压引发的 `WM_MOUSEMOVE` 自激循环。
 - 修复只读会话探测（托盘刷新调用 `Get-ActiveSessions -NoCleanup`）在存在陈旧会话记录时反复输出“已移除”日志但未实际清理 `session.json` 的问题：只读模式不再误报，陈旧/无效记录改由正常清理路径移除。
 
 ## [0.5.2] - 2026-12-20

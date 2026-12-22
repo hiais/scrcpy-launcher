@@ -135,11 +135,11 @@ public static class NativeCue {
     public static void ApplyWindowBounds(IntPtr hWnd, int x, int y, int w, int h, bool topmost) {
         SetWindowPos(hWnd, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, x, y, w, h, 0x0010 | 0x0020);
     }
-    public static void MoveWindowOnly(IntPtr hWnd, int x, int y, bool topmost) {
-        SetWindowPos(hWnd, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, x, y, 0, 0, 0x0001 | 0x0010);
+    public static void MoveWindowOnly(IntPtr hWnd, int x, int y) {
+        SetWindowPos(hWnd, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);
     }
-    public static void SetWindowBoundsNoFrame(IntPtr hWnd, int x, int y, int w, int h, bool topmost) {
-        SetWindowPos(hWnd, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, x, y, w, h, 0x0010);
+    public static void SetWindowBoundsNoFrame(IntPtr hWnd, int x, int y, int w, int h) {
+        SetWindowPos(hWnd, IntPtr.Zero, x, y, w, h, 0x0004 | 0x0010);
     }
     public static uint GetWindowStyle(IntPtr hWnd) {
         if (IntPtr.Size == 8) return unchecked((uint)GetWindowLongPtr64(hWnd, -16).ToInt64());
@@ -1367,6 +1367,7 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
         $script:overlayDragging = $true
         $script:overlayDragStartMouse = @([int]$mp.X, [int]$mp.Y)
         $script:overlayDragStartWin = @([int]$r[0], [int]$r[1], [int]($r[2] - $r[0]), [int]($r[3] - $r[1]))
+        $script:overlayDragLastPos = @([int]$r[0], [int]$r[1])
         $barLoc = $script:overlayForm.Location
         $script:overlayDragBarOffset = @([int]($barLoc.X - $r[0]), [int]($barLoc.Y - $r[1]))
         if ($script:overlayResizeShown -and $script:overlayResizeForm) {
@@ -1396,13 +1397,13 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
             -BoundsRight ([int]$vs.Right) -BoundsBottom ([int]$vs.Bottom)
         $nx = $clamped.X
         $ny = $clamped.Y
-        $wantTop = [bool]$script:overlayTop -or [bool]$script:overlayCompact
-        [NativeCue]::MoveWindowOnly($h, $nx, $ny, $wantTop)
+        if ($script:overlayDragLastPos -and [int]$script:overlayDragLastPos[0] -eq $nx -and [int]$script:overlayDragLastPos[1] -eq $ny) { return }
+        $script:overlayDragLastPos = @($nx, $ny)
+        [NativeCue]::MoveWindowOnly($h, $nx, $ny)
         $script:overlayForm.Location = New-Object System.Drawing.Point(($nx + [int]$script:overlayDragBarOffset[0]), ($ny + [int]$script:overlayDragBarOffset[1]))
         if ($script:overlayResizeShown -and $script:overlayResizeForm -and $script:overlayDragResizeOffset) {
             $script:overlayResizeForm.Location = New-Object System.Drawing.Point(($nx + [int]$script:overlayDragResizeOffset[0]), ($ny + [int]$script:overlayDragResizeOffset[1]))
         }
-        Restore-OverlayZOrder
     }
     $endDragAction = {
         param($sender, $e)
@@ -1439,6 +1440,7 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
         $script:overlayResizing = $true
         $script:overlayResizeStartMouse = @([int]$mp.X, [int]$mp.Y)
         $script:overlayResizeStartWin = @([int]$r[0], [int]$r[1], $sw, $sh)
+        $script:overlayResizeLastBounds = @([int]$r[0], [int]$r[1], $sw, $sh)
         $asp = Get-VideoAspect $h
         if ($asp -le 0) { $asp = [double]$sw / [double]$sh }
         $script:overlayResizeAspect = [double]$asp
@@ -1466,8 +1468,9 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
             -WorkLeft ([int]$wa.Left) -WorkTop ([int]$wa.Top) `
             -WorkRight ([int]$wa.Right) -WorkBottom ([int]$wa.Bottom) `
             -Corner $corner
-        $wantTop = [bool]$script:overlayTop -or [bool]$script:overlayCompact
-        [NativeCue]::SetWindowBoundsNoFrame($h, $sz.X, $sz.Y, $sz.Width, $sz.Height, $wantTop)
+        if ($script:overlayResizeLastBounds -and [int]$script:overlayResizeLastBounds[0] -eq $sz.X -and [int]$script:overlayResizeLastBounds[1] -eq $sz.Y -and [int]$script:overlayResizeLastBounds[2] -eq $sz.Width -and [int]$script:overlayResizeLastBounds[3] -eq $sz.Height) { return }
+        $script:overlayResizeLastBounds = @($sz.X, $sz.Y, $sz.Width, $sz.Height)
+        [NativeCue]::SetWindowBoundsNoFrame($h, $sz.X, $sz.Y, $sz.Width, $sz.Height)
         $rzW = $script:overlayResizeForm.Width
         $rzH = $script:overlayResizeForm.Height
         $rzX = if ($corner -eq 'NW' -or $corner -eq 'SW') { $sz.X + 4 } else { $sz.X + $sz.Width - $rzW - 4 }
@@ -1479,7 +1482,6 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
             $by = [Math]::Max($sz.Y, [int]$wa.Top) + 6
             $script:overlayForm.Location = New-Object System.Drawing.Point($bx, $by)
         }
-        Restore-OverlayZOrder
     })
     $rz.Add_MouseUp({
         param($sender, $e)

@@ -5,9 +5,11 @@
 ## [未发布]
 
 ### 变更
+- 无线掉线自动重连：选择器窗口可见且未最小化时，若检测到无线设备掉线且非用户手动“断开无线”，每约 5 秒自动执行一次完整重连探测（`adb connect` + mDNS），恢复后回到每 2 秒的轻量设备轮询；手动断开状态在用户点击重试/刷新或从 USB 开启无线时解除（切回窗口激活不再强行自动重连）；重复的连接失败、超时与 mDNS 无结果日志按状态去重，避免离线期间刷屏。
 - 无线投屏音频缓冲对齐：`Build-SingleAppArgs` 与 `Build-FullScreenArgs` 新增 `Resolve-AudioBufferMs`，无线模式下当 `wifiVideoBuffer > 100` 时将 `--audio-buffer` 对齐至 `Min(wifiVideoBuffer, 200)`（如 180ms 预设下音视频同为 180ms），减少无线抖动时声音早于画面断续；USB 模式及低缓冲预设保持 `100ms` 不变。
 
 ### 修复
+- 修复无线重连（Reconnect）期间连点会中断正在进行的 `adb connect` 以及 `stage=connect` / `connect-mdns` 超时后直接放弃探测的问题：正在执行完整重连且目标地址未变时不再重复杀掉当前探测进程，`connect` 超时自动转入 `mdns` 发现、`connect-mdns` 超时继续消费下一个候选，并保留已有 USB 在线状态。
 - 修复选择器窗口已打开时插入 USB 设备后“USB 在线”状态长时间不更新的问题：窗口可见且未最小化时每 2 秒触发一次设备可用性探测（复用 `Start-DeviceProbe` 的节流与防重入），插拔后无需再次点击或切换窗口即可刷新。
 - 修复按住悬浮顶栏（或精简模式角标）拖拽/缩放时，悬浮栏频繁闪现抖动的问题：`MoveWindowOnly` 与 `SetWindowBoundsNoFrame` 补齐 `SWP_NOZORDER` 避免移动/缩放时把投屏窗口压到悬浮栏前方，并对 `MouseMove` 增加坐标/尺寸去重，切断 Z-Order 互压引发的 `WM_MOUSEMOVE` 自激循环。
 - 修复只读会话探测（托盘刷新调用 `Get-ActiveSessions -NoCleanup`）在存在陈旧会话记录时反复输出“已移除”日志但未实际清理 `session.json` 的问题：只读模式不再误报，陈旧/无效记录改由正常清理路径移除。

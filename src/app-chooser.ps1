@@ -1588,51 +1588,59 @@ function Start-OverlayWatch([int]$targetPid, [int64]$startTicks = 0) {
         if ($h -eq [IntPtr]::Zero) { return }
         $r = [NativeCue]::GetWindowRectArr($h)
         if (-not $r) { return }
+        $curW = [int]($r[2] - $r[0])
+        $curH = [int]($r[3] - $r[1])
         if ($null -eq $script:overlayOrigRect) {
-            $script:overlayOrigRect = @([int]$r[0], [int]$r[1], [int]($r[2] - $r[0]), [int]($r[3] - $r[1]))
+            $script:overlayOrigRect = @([int]$r[0], [int]$r[1], $curW, $curH)
         }
+        $aspect = Get-VideoAspect $h
+        $fw = 0
+        $fh = 0
+        $ci = [NativeCue]::GetClientInfoArr($h)
+        if ($ci -and $ci[0] -gt 0 -and $ci[1] -gt 0) {
+            $fw = [int]($curW - $ci[0])
+            $fh = [int]($curH - $ci[1])
+            if ($fw -lt 0) { $fw = 0 }
+            if ($fh -lt 0) { $fh = 0 }
+        }
+        $wa = [System.Windows.Forms.Screen]::FromHandle($h).WorkingArea
+        $maxCw = [int]($wa.Right - $wa.Left) - $fw
+        $maxCh = [int]($wa.Bottom - $wa.Top) - $fh
+        if ($maxCw -lt 1) { $maxCw = 1 }
+        if ($maxCh -lt 1) { $maxCh = 1 }
+
         $idx = [int]$script:overlaySizeIndex
-        if ($idx -eq 0) { $idx = 1 } elseif ($idx -eq 1) { $idx = 2 } else { $idx = 0 }
-        if ($idx -eq 0) {
-            $ox = [int]$script:overlayOrigRect[0]
-            $oy = [int]$script:overlayOrigRect[1]
-            $ow = [int]$script:overlayOrigRect[2]
-            $oh = [int]$script:overlayOrigRect[3]
-        } else {
-            # 预设只固定目标高度，宽度按视频比例（当前客户区比例）推导，避免留黑边
-            $aspect = Get-VideoAspect $h
-            $ch = if ($idx -eq 1) { 960 } else { 1280 }
-            $cw = if ($aspect -gt 0) { [int][Math]::Floor($ch * $aspect) } elseif ($idx -eq 1) { 540 } else { 720 }
-            $fw = 0
-            $fh = 0
-            $ci = [NativeCue]::GetClientInfoArr($h)
-            if ($ci -and $ci[0] -gt 0 -and $ci[1] -gt 0) {
-                $fw = [int](($r[2] - $r[0]) - $ci[0])
-                $fh = [int](($r[3] - $r[1]) - $ci[1])
-                if ($fw -lt 0) { $fw = 0 }
-                if ($fh -lt 0) { $fh = 0 }
+        $ox = [int]$r[0]; $oy = [int]$r[1]; $ow = $curW; $oh = $curH
+        for ($step = 0; $step -lt 3; $step++) {
+            if ($idx -eq 0) { $idx = 1 } elseif ($idx -eq 1) { $idx = 2 } else { $idx = 0 }
+            if ($idx -eq 0) {
+                $ox = [int]$script:overlayOrigRect[0]
+                $oy = [int]$script:overlayOrigRect[1]
+                $ow = [int]$script:overlayOrigRect[2]
+                $oh = [int]$script:overlayOrigRect[3]
+            } else {
+                # 预设只固定目标高度，宽度按视频比例（当前客户区比例）推导，避免留黑边
+                $ch = if ($idx -eq 1) { 960 } else { 1280 }
+                $cw = if ($aspect -gt 0) { [int][Math]::Floor($ch * $aspect) } elseif ($idx -eq 1) { 540 } else { 720 }
+                if ($cw -gt $maxCw -or $ch -gt $maxCh) {
+                    $scale = [double]$maxCw / [double]$cw
+                    $scaleH = [double]$maxCh / [double]$ch
+                    if ($scaleH -lt $scale) { $scale = $scaleH }
+                    $cw = [int][Math]::Floor($cw * $scale)
+                    $ch = [int][Math]::Floor($ch * $scale)
+                    if ($cw -lt 1) { $cw = 1 }
+                    if ($ch -lt 1) { $ch = 1 }
+                }
+                $ow = $cw + $fw
+                $oh = $ch + $fh
+                $ox = [int]$r[0]; $oy = [int]$r[1]
+                if ($ox + $ow -gt $wa.Right) { $ox = [int]$wa.Right - $ow }
+                if ($oy + $oh -gt $wa.Bottom) { $oy = [int]$wa.Bottom - $oh }
+                if ($ox -lt $wa.Left) { $ox = [int]$wa.Left }
+                if ($oy -lt $wa.Top) { $oy = [int]$wa.Top }
             }
-            $wa = [System.Windows.Forms.Screen]::FromHandle($h).WorkingArea
-            $maxCw = [int]($wa.Right - $wa.Left) - $fw
-            $maxCh = [int]($wa.Bottom - $wa.Top) - $fh
-            if ($maxCw -lt 1) { $maxCw = 1 }
-            if ($maxCh -lt 1) { $maxCh = 1 }
-            if ($cw -gt $maxCw -or $ch -gt $maxCh) {
-                $scale = [double]$maxCw / [double]$cw
-                $scaleH = [double]$maxCh / [double]$ch
-                if ($scaleH -lt $scale) { $scale = $scaleH }
-                $cw = [int][Math]::Floor($cw * $scale)
-                $ch = [int][Math]::Floor($ch * $scale)
-                if ($cw -lt 1) { $cw = 1 }
-                if ($ch -lt 1) { $ch = 1 }
-            }
-            $ow = $cw + $fw
-            $oh = $ch + $fh
-            $ox = [int]$r[0]; $oy = [int]$r[1]
-            if ($ox + $ow -gt $wa.Right) { $ox = [int]$wa.Right - $ow }
-            if ($oy + $oh -gt $wa.Bottom) { $oy = [int]$wa.Bottom - $oh }
-            if ($ox -lt $wa.Left) { $ox = [int]$wa.Left }
-            if ($oy -lt $wa.Top) { $oy = [int]$wa.Top }
+            # 若目标尺寸与当前窗口几乎一致（如横屏在 960 档已触顶 1920 宽），跳过重复档位避免空点
+            if ([Math]::Abs($ow - $curW) -gt 2 -or [Math]::Abs($oh - $curH) -gt 2) { break }
         }
         $topmost = [bool]$script:overlayTop
         [NativeCue]::ApplyWindowBounds($h, $ox, $oy, $ow, $oh, $topmost)
@@ -5108,8 +5116,21 @@ $form.Add_Shown({
         $script:footNote = ''
         $script:footError = $false
         Update-StatusText $searchBox.Text
-    } else {
+    } elseif ($script:allApps.Count -eq 0) {
         Start-BackgroundRefresh
+    } else {
+        # 已有可用缓存仅超过刷新周期时，延迟 6 秒再后台刷新，避免刚打开选择器秒点投屏立刻杀掉刷新进程
+        $script:deferredRefreshTimer = New-Object System.Windows.Forms.Timer
+        $script:deferredRefreshTimer.Interval = 6000
+        $script:deferredRefreshTimer.Add_Tick({
+            $script:deferredRefreshTimer.Stop()
+            try { $script:deferredRefreshTimer.Dispose() } catch {}
+            $script:deferredRefreshTimer = $null
+            if (-not $script:refreshing -and -not (Test-CacheFresh)) {
+                Start-BackgroundRefresh
+            }
+        })
+        $script:deferredRefreshTimer.Start()
     }
     $script:wifiManualDisconnect = $false
     Start-DeviceProbe
@@ -5355,6 +5376,7 @@ $form.Add_FormClosing({
 $form.Add_FormClosed({
     if ($script:timer) { $script:timer.Stop(); $script:timer.Dispose() }
     if ($script:fadeTimer) { $script:fadeTimer.Stop(); $script:fadeTimer.Dispose() }
+    if ($script:deferredRefreshTimer) { $script:deferredRefreshTimer.Stop(); $script:deferredRefreshTimer.Dispose() }
     if ($script:spinTimer) { $script:spinTimer.Stop(); $script:spinTimer.Dispose() }
     if ($script:sessionTimer) { $script:sessionTimer.Stop(); $script:sessionTimer.Dispose() }
     if ($script:devicePollTimer) { $script:devicePollTimer.Stop(); $script:devicePollTimer.Dispose() }

@@ -2,7 +2,7 @@
 
 格式参考 Keep a Changelog；仓库根目录 `VERSION` 为当前版本号。发布流程：更新 `VERSION` → 在下方新建同名标题 `## [x.y.z] - YYYY-MM-DD` → 提交后打 `vX.Y.Z` tag。`scripts\verify.ps1` 会校验两者一致。
 
-## [未发布]
+## [0.5.4] - 2026-12-24
 
 ### 安全
 - 序列号与标题参数注入防护：新增 `Test-ValidSerial` 白名单（`^[A-Za-z0-9._:@-]+$`，禁前导 `-`），同步应用于 `Assert-ValidSerial`、`Parse-AdbDevicesOutput`、`Test-SessionRecord` 与 `ConvertTo-AppConfig`（`tcpip` 同步校验 `1-65535` 端口）；`Get-CleanTitle` 去除尾随 `\` 防止 Windows CRT 引号转义注入，并同步应用于会话记录标题。

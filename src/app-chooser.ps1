@@ -7,6 +7,15 @@ Add-Type -AssemblyName System.Drawing
 # C# 类型首次编译到本地缓存（按源码哈希命名），后续冷启动直接 Add-Type -Path 加载，省去每次都走 csc 编译
 function Add-CachedTypeDefinition {
     param([string]$Source, [string[]]$References, [string]$CacheTag)
+    $isElevated = $false
+    try {
+        $wp = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
+        $isElevated = $wp.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch {}
+    if ($isElevated) {
+        Add-Type -TypeDefinition $Source -ReferencedAssemblies $References -ErrorAction Stop
+        return
+    }
     $cacheDir = Join-Path $env:LOCALAPPDATA 'scrcpy-launcher\cache'
     if (-not (Test-Path -LiteralPath $cacheDir)) {
         New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
@@ -51,6 +60,7 @@ function Add-CachedTypeDefinition {
 $uiCoreTypeSource = @"
 using System;
 using System.Runtime.InteropServices;
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 public static class AppIdentity {
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
     public static extern void SetCurrentProcessExplicitAppUserModelID(string appId);
@@ -239,6 +249,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 public static class OverlayDraw {
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
@@ -606,6 +617,8 @@ $scrcpyIconDir = Join-Path $iconDir 'scrcpy'
 $cacheFile = Join-Path $dataDir 'apps-cache.json'
 $sessionFile = Join-Path $dataDir 'session.json'
 $configFile = Join-Path $rootDir 'config.json'
+$script:psExePath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$script:notepadExePath = Join-Path $env:SystemRoot 'System32\notepad.exe'
 . (Join-Path $PSScriptRoot 'lib\core.ps1')
 
 [void](Initialize-AppLog -LogDir (Join-Path $dataDir 'logs') -Component 'chooser')
@@ -709,7 +722,7 @@ if ($runMode -eq 'GUI') {
 }
 
 function Set-ScrcpyWindowIconEnv($psi) {
-    if (Test-Path (Join-Path $scrcpyIconDir 'scrcpy.png')) {
+    if (Test-Path -LiteralPath (Join-Path $scrcpyIconDir 'scrcpy.png')) {
         $psi.EnvironmentVariables['SCRCPY_ICON_DIR'] = $scrcpyIconDir
     }
 }
@@ -730,7 +743,7 @@ function Sync-WindowOptionsFromConfig {
         if ($cfg.Loaded) {
             $script:alwaysOnTop = [bool]$cfg.AlwaysOnTop
             $script:compactMode = [bool]$cfg.CompactMode
-            if ($cfg.Tcpip) { $script:tcpip = [string]$cfg.Tcpip }
+            $script:tcpip = [string]$cfg.Tcpip
             $script:maxFps = [int]$cfg.MaxFps
             $script:videoCodec = [string]$cfg.VideoCodec
             $script:wifiVideoBuffer = [int]$cfg.WifiVideoBuffer
@@ -879,7 +892,7 @@ function Stop-Session($sess) {
 
 function Get-DeviceSerial {
     $serials = @(Get-AdbDevices)
-    $usb = $serials | Where-Object { $_ -notmatch ':\d+$' } | Select-Object -First 1
+    $usb = $serials | Where-Object { -not (Test-IsWirelessSerial -Serial $_) } | Select-Object -First 1
     if ($usb) { Write-AppLog -Component 'device' -Message ("选择设备: USB " + $usb); return $usb }
     $net = Select-OnlineWirelessSerial -Serials $serials -ConfiguredTcpip $tcpip
     if ($net) {
@@ -993,7 +1006,16 @@ function Resolve-WifiDevice {
     return $null
 }
 
+function Cancel-DeferredRefresh {
+    if ($script:deferredRefreshTimer) {
+        try { $script:deferredRefreshTimer.Stop() } catch {}
+        try { $script:deferredRefreshTimer.Dispose() } catch {}
+        $script:deferredRefreshTimer = $null
+    }
+}
+
 function Stop-BackgroundRefresh {
+    Cancel-DeferredRefresh
     $had = $false
     $rp = $script:refreshProc
     $rpId = 0
@@ -1021,6 +1043,7 @@ function Stop-BackgroundRefresh {
         }
     } catch {}
     $script:refreshing = $false
+    $script:refreshUserInitiated = $false
     if ($script:timer) { $script:timer.Stop() }
     if (Get-Command Set-RefreshBusy -ErrorAction SilentlyContinue) { Set-RefreshBusy $false }
     if ($had) {
@@ -1135,7 +1158,9 @@ function Start-SingleApp([string]$serial, [string]$pkg, [string]$title) {
             }
             if ($proc) {
                 Write-AppLog -Component 'launch' -Message ("单应用投屏: pid={0} pkg={1} serial={2} audio={3} args={4}" -f $proc.Id, $pkg, $serial, (-not $noAudio), $psi.Arguments)
-                Save-Session $proc 'single' $pkg $title $serial (-not $noAudio)
+                $cleanSessTitle = Get-CleanTitle -Title $title
+                if (-not $cleanSessTitle) { $cleanSessTitle = $pkg }
+                Save-Session $proc 'single' $pkg $cleanSessTitle $serial (-not $noAudio)
                 $script:overlayPid = [int]$proc.Id
                 return $true
             }
@@ -1159,7 +1184,7 @@ function Start-FullScreen([string]$mode) {
     }
     Sync-WindowOptionsFromConfig
     if ($mode -eq 'usb') {
-        $serial = @(Get-AdbDevices | Where-Object { $_ -notmatch ':\d+$' } | Select-Object -First 1)
+        $serial = @(Get-AdbDevices | Where-Object { -not (Test-IsWirelessSerial -Serial $_) } | Select-Object -First 1)
         if (-not $serial -or $serial.Count -eq 0) {
             Write-AppLog -Level WARN -Component 'launch' -Message 'USB 整屏: 未检测到 USB 设备'
             if ($runMode -eq 'GUI') { Show-InlineNotice -Kind 'error' -Text (T 'err.no_usb') }
@@ -2052,7 +2077,7 @@ function Start-OverlayWatcher([int]$procId) {
             return
         }
         $psArgs = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $PSCommandPath + '"'), '-OverlayWatch', [string]$procId, '-OverlayTicks', [string]$ticks)
-        $p = Start-Process powershell -ArgumentList $psArgs -WindowStyle Hidden -PassThru
+        $p = Start-Process -FilePath $script:psExePath -ArgumentList $psArgs -WindowStyle Hidden -PassThru
         if ($p) {
             Write-AppLog -Component 'overlay' -Message ("已派生悬浮顶栏控制器: pid={0} targetPid={1}" -f $p.Id, $procId)
         } else {
@@ -2094,7 +2119,7 @@ if ($RefreshCache) {
 if ($AutoPick) {
     if ($DryRun) {
         $devs = @(Get-AdbDevices)
-        $usb = @($devs | Where-Object { $_ -notmatch ':\d+$' } | Select-Object -First 1)
+        $usb = @($devs | Where-Object { -not (Test-IsWirelessSerial -Serial $_) } | Select-Object -First 1)
         $serialVal = if ($usb.Count -gt 0) { [string]$usb[0] } elseif ($tcpip) { $tcpip } else { 'DRYRUN_DEVICE' }
         $title = $AutoPick
         $cached = Read-Cache
@@ -2192,7 +2217,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 public class AppListRow {
     public string Label;
@@ -3953,17 +3980,29 @@ function Start-AdbAsync([string]$Arguments) {
     return [System.Diagnostics.Process]::Start($psi)
 }
 
+function Start-ProbeAdb([string]$Stage, [string]$Arguments) {
+    $p = Start-AdbAsync $Arguments
+    $script:probeStage = $Stage
+    $script:probeProc = $p
+    $script:probeOutTask = $p.StandardOutput.ReadToEndAsync()
+    $script:probeStartedAt = [datetime]::UtcNow
+}
+
 function Stop-DeviceProbe {
+    $wasFullProbe = [bool]($script:probeStage -and -not $script:probeDevicesOnly)
     if ($script:probeProc) {
         try { if (-not $script:probeProc.HasExited) { $script:probeProc.Kill() } } catch {}
         try { $script:probeProc.Dispose() } catch {}
         $script:probeProc = $null
     }
+    $script:probeOutTask = $null
+    $script:probeTargetTcpip = ''
     $script:probeStage = ''
     $script:probeMdnsCandidate = ''
     $script:probeMdnsQueue = @()
     $script:probeNotifyOnFinish = $false
     $script:probeDevicesOnly = $false
+    if ($wasFullProbe) { $script:lastWifiAutoRetryAt = [datetime]::UtcNow }
     if ($script:probeTimer) { $script:probeTimer.Stop() }
 }
 
@@ -3989,16 +4028,18 @@ function Start-DeviceProbe {
     if (($now - $script:lastProbeAt).TotalMilliseconds -lt 1500) { return }
     $script:lastProbeAt = $now
     try {
-        $script:probeStage = 'devices'
         $script:probeDevicesOnly = [bool]$DevicesOnly
-        $script:probeProc = Start-AdbAsync 'devices'
-        $script:probeStartedAt = [datetime]::UtcNow
+        $script:probeTargetTcpip = $tcpip
+        Start-ProbeAdb 'devices' 'devices'
         $script:probeTimer.Start()
     } catch {
         Write-AppLog -Level DEBUG -Component 'device' -Message ("设备可用性探测失败: " + $_.Exception.Message)
-        $script:probeStage = ''
-        $script:probeProc = $null
-        $script:probeDevicesOnly = $false
+        $notifyFail = [bool]$script:probeNotifyOnFinish
+        Stop-DeviceProbe
+        if (-not $DevicesOnly) { $script:lastWifiAutoRetryAt = [datetime]::UtcNow }
+        if ($notifyFail) {
+            Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_no_plain')
+        }
     }
 }
 
@@ -4191,7 +4232,7 @@ function Invoke-Reconnect($TargetSession = $null) {
             return
         }
         if ($sess.Kind -eq 'usb-full') {
-            $usb = @(Get-AdbDevices | Where-Object { $_ -notmatch ':\d+$' } | Select-Object -First 1)
+            $usb = @(Get-AdbDevices | Where-Object { -not (Test-IsWirelessSerial -Serial $_) } | Select-Object -First 1)
             if (-not $usb -or $usb.Count -eq 0) {
                 Show-InlineNotice -Kind 'error' -Text (T 'err.no_usb_reconn')
                 return
@@ -4209,7 +4250,6 @@ function Invoke-Reconnect($TargetSession = $null) {
         }
     } finally {
         $script:reconnecting = $false
-$script:enablingWifi = $false
     }
 }
 
@@ -4393,18 +4433,24 @@ function Set-RefreshBusy([bool]$Busy) {
     $btnRefresh.Invalidate()
 }
 
+$script:refreshUserInitiated = $false
+
 function Start-BackgroundRefresh {
+    param([switch]$UserInitiated)
+    Cancel-DeferredRefresh
     if ($script:refreshing) { return }
     if ($script:offlineVisible -and $script:noticeKind -eq 'error') { Clear-InlineNotice }
     $script:refreshing = $true
+    $script:refreshUserInitiated = [bool]$UserInitiated
     $script:footNote = T 'foot.refreshing'
     $script:footError = $false
     Write-AppLog -Component 'refresh' -Message '开始后台刷新缓存'
     Update-List $searchBox.Text
     $psArgs = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $PSCommandPath + '"'), '-RefreshCache')
-    $script:refreshProc = Start-Process powershell -ArgumentList $psArgs -WindowStyle Hidden -PassThru
+    $script:refreshProc = Start-Process -FilePath $script:psExePath -ArgumentList $psArgs -WindowStyle Hidden -PassThru
     if (-not $script:refreshProc) {
         $script:refreshing = $false
+        $script:refreshUserInitiated = $false
         $script:footNote = T 'foot.refresh_fail'
         $script:footError = $true
         Write-AppLog -Level ERROR -Component 'refresh' -Message '后台刷新进程启动失败'
@@ -4453,12 +4499,14 @@ function Enable-WirelessFromUsb {
         $usbSessions = @($activeSessions | Where-Object { $_.Kind -eq 'usb-full' -or ($_.Kind -eq 'single' -and $_.Serial -eq $usb) })
         if ($usbSessions.Count -gt 0) {
             $ans = [System.Windows.Forms.MessageBox]::Show(
+                $form,
                 (T 'dlg.enable_wifi_confirm'),
                 'scrcpy-launcher',
                 [System.Windows.Forms.MessageBoxButtons]::YesNo,
                 [System.Windows.Forms.MessageBoxIcon]::Question
             )
             if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+            Stop-DeviceProbe
         }
         Write-AppLog -Component 'device' -Message ("尝试从 USB 开启无线 5555: usb=" + $usb)
         Show-InlineNotice -Kind 'info' -Text (T 'info.enabling_wifi')
@@ -4620,8 +4668,14 @@ $script:timer.Add_Tick({
         Set-DeviceStatus '' $false
         Update-List $searchBox.Text
     }
-    $script:wifiManualDisconnect = $false
-    Start-DeviceProbe
+    $wasManualRefresh = [bool]$script:refreshUserInitiated
+    $script:refreshUserInitiated = $false
+    if ($wasManualRefresh) { $script:wifiManualDisconnect = $false }
+    if ($script:wifiManualDisconnect) {
+        Start-DeviceProbe -DevicesOnly
+    } else {
+        Start-DeviceProbe
+    }
 })
 
 $script:spinTimer = New-Object System.Windows.Forms.Timer
@@ -4652,6 +4706,7 @@ $script:sessionTimer.Add_Tick({
 $script:devicePollTimer = New-Object System.Windows.Forms.Timer
 $script:devicePollTimer.Interval = 2000
 $script:devicePollTimer.Add_Tick({
+    if ($script:enablingWifi) { return }
     if (-not $form.Visible) { return }
     if ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Minimized) { return }
     if (-not $script:hasNet -and -not $script:wifiManualDisconnect -and -not $script:probeStage) {
@@ -4659,7 +4714,6 @@ $script:devicePollTimer.Add_Tick({
         $retryDue = (($now - $script:lastWifiAutoRetryAt).TotalSeconds -ge 5)
         $canProbe = (($now - $script:lastProbeAt).TotalMilliseconds -ge 1500)
         if ($retryDue -and $canProbe) {
-            $script:lastWifiAutoRetryAt = $now
             Start-DeviceProbe
             return
         }
@@ -4706,6 +4760,8 @@ try {
 }
 
 $script:probeProc = $null
+$script:probeOutTask = $null
+$script:probeTargetTcpip = ''
 $script:probeStage = ''
 $script:probeStartedAt = [datetime]::MinValue
 $script:lastProbeAt = [datetime]::MinValue
@@ -4714,7 +4770,7 @@ $script:probeMdnsQueue = @()
 $script:probeNotifyOnFinish = $false
 $script:probeDevicesOnly = $false
 $script:lastDeviceStateSig = ''
-$script:lastProbeTimeoutKey = ''
+$script:loggedProbeTimeoutKeys = @{}
 $script:wifiManualDisconnect = $false
 $script:lastWifiAutoRetryAt = [datetime]::MinValue
 $script:probeTimer = New-Object System.Windows.Forms.Timer
@@ -4726,41 +4782,42 @@ $script:probeTimer.Add_Tick({
             if (([datetime]::UtcNow - $script:probeStartedAt).TotalSeconds -gt 6) {
                 $timedStage = $script:probeStage
                 $timeoutKey = ('{0}|{1}|{2}' -f $timedStage, $tcpip, $script:probeMdnsCandidate)
-                if ($timeoutKey -ne $script:lastProbeTimeoutKey -or $script:probeNotifyOnFinish) {
-                    $script:lastProbeTimeoutKey = $timeoutKey
+                if (-not $script:loggedProbeTimeoutKeys.ContainsKey($timeoutKey) -or $script:probeNotifyOnFinish) {
+                    $script:loggedProbeTimeoutKeys[$timeoutKey] = $true
                     Write-AppLog -Level WARN -Component 'device' -Message ("设备可用性探测超时: stage=" + $timedStage)
                 }
-                if ($timedStage -eq 'connect') {
+                if ($timedStage -eq 'connect' -and -not $script:wifiManualDisconnect) {
                     try { $proc.Kill() } catch {}
                     try { $proc.Dispose() } catch {}
                     $script:probeProc = $null
+                    $script:probeOutTask = $null
                     try {
-                        $script:probeStage = 'mdns'
-                        $script:probeProc = Start-AdbAsync 'mdns services'
-                        $script:probeStartedAt = [datetime]::UtcNow
+                        Start-ProbeAdb 'mdns' 'mdns services'
                         return
                     } catch {}
                 }
-                if ($timedStage -eq 'connect-mdns' -and $script:probeMdnsQueue -and @($script:probeMdnsQueue).Count -gt 0) {
+                if ($timedStage -eq 'connect-mdns' -and -not $script:wifiManualDisconnect -and $script:probeMdnsQueue -and @($script:probeMdnsQueue).Count -gt 0) {
                     try { $proc.Kill() } catch {}
                     try { $proc.Dispose() } catch {}
                     $script:probeProc = $null
+                    $script:probeOutTask = $null
                     $q = @($script:probeMdnsQueue)
                     $nextCand = [string]$q[0]
                     $script:probeMdnsCandidate = $nextCand
                     $script:probeMdnsQueue = if ($q.Count -gt 1) { @($q[1..($q.Count - 1)]) } else { @() }
                     try {
-                        $script:probeStage = 'connect-mdns'
-                        $script:probeProc = Start-AdbAsync ('connect ' + $nextCand)
-                        $script:probeStartedAt = [datetime]::UtcNow
+                        Start-ProbeAdb 'connect-mdns' ('connect ' + $nextCand)
                         return
                     } catch {}
                 }
                 $notifyFail = [bool]$script:probeNotifyOnFinish
-                $script:probeNotifyOnFinish = $false
+                $prevStateSig = $script:lastDeviceStateSig
                 Stop-DeviceProbe
                 $script:activeWifiSerial = ''
-                Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
+                $newSig = Get-DeviceAvailabilitySig -Usb $script:hasUsb -Wifi $false
+                if ($script:hasNet -or $newSig -ne $prevStateSig) {
+                    Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
+                }
                 if ($notifyFail) {
                     Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_timeout')
                 }
@@ -4770,7 +4827,12 @@ $script:probeTimer.Add_Tick({
     }
     $out = ''
     if ($proc) {
-        try { $out = $proc.StandardOutput.ReadToEnd() } catch {}
+        if ($script:probeOutTask) {
+            try {
+                if ($script:probeOutTask.Wait(250)) { $out = [string]$script:probeOutTask.Result }
+            } catch {}
+            $script:probeOutTask = $null
+        }
         try { $proc.Dispose() } catch {}
         $script:probeProc = $null
     }
@@ -4784,38 +4846,41 @@ $script:probeTimer.Add_Tick({
             $script:lastWifiError = $trimOut
         }
         try {
-            $script:probeStage = 'devices2'
-            $script:probeProc = Start-AdbAsync 'devices'
-            $script:probeStartedAt = [datetime]::UtcNow
+            Start-ProbeAdb 'devices2' 'devices'
         } catch {
-            $script:probeNotifyOnFinish = $false
+            $notifyFail = [bool]$script:probeNotifyOnFinish
+            $prevStateSig = $script:lastDeviceStateSig
             Stop-DeviceProbe
-            Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
+            $newSig = Get-DeviceAvailabilitySig -Usb $script:hasUsb -Wifi $false
+            if ($script:hasNet -or $newSig -ne $prevStateSig) {
+                Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
+            }
+            if ($notifyFail) { Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_no_plain') }
         }
         return
     }
     if ($stage -eq 'mdns') {
-        $cands = @(Parse-AdbMdnsServices -Output $out -PreferredTcpip $tcpip | Where-Object { $_.Address -ne $tcpip } | Select-Object -First 3)
-        if ($cands.Count -gt 0) {
-            $script:probeMdnsCandidate = [string]$cands[0].Address
-            $script:probeMdnsQueue = @()
-            if ($cands.Count -gt 1) {
-                $script:probeMdnsQueue = @($cands[1..($cands.Count - 1)] | ForEach-Object { [string]$_.Address })
+        if (-not $script:wifiManualDisconnect) {
+            $cands = @(Parse-AdbMdnsServices -Output $out -PreferredTcpip $tcpip | Where-Object { $_.Address -ne $tcpip } | Select-Object -First 3)
+            if ($cands.Count -gt 0) {
+                $script:probeMdnsCandidate = [string]$cands[0].Address
+                $script:probeMdnsQueue = @()
+                if ($cands.Count -gt 1) {
+                    $script:probeMdnsQueue = @($cands[1..($cands.Count - 1)] | ForEach-Object { [string]$_.Address })
+                }
+                try {
+                    Start-ProbeAdb 'connect-mdns' ('connect ' + $script:probeMdnsCandidate)
+                    return
+                } catch {}
             }
-            try {
-                $script:probeStage = 'connect-mdns'
-                $script:probeProc = Start-AdbAsync ('connect ' + $script:probeMdnsCandidate)
-                $script:probeStartedAt = [datetime]::UtcNow
-                return
-            } catch {}
         }
         $notifyFail = [bool]$script:probeNotifyOnFinish
-        $script:probeNotifyOnFinish = $false
         $script:activeWifiSerial = ''
         $prevStateSig = $script:lastDeviceStateSig
         Stop-DeviceProbe
-        Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
-        if ($script:lastDeviceStateSig -ne $prevStateSig) {
+        $newSig = Get-DeviceAvailabilitySig -Usb $script:hasUsb -Wifi $false
+        if ($script:hasNet -or $newSig -ne $prevStateSig) {
+            Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
             Write-AppLog -Level DEBUG -Component 'device' -Message ("设备可用性探测: usb={0} wifi=False mdns=0" -f $script:hasUsb)
         }
         if ($notifyFail) {
@@ -4829,51 +4894,61 @@ $script:probeTimer.Add_Tick({
     }
     if ($stage -eq 'connect-mdns') {
         try {
-            $script:probeStage = 'devices3'
-            $script:probeProc = Start-AdbAsync 'devices'
-            $script:probeStartedAt = [datetime]::UtcNow
+            Start-ProbeAdb 'devices3' 'devices'
         } catch {
-            $script:probeNotifyOnFinish = $false
+            $notifyFail = [bool]$script:probeNotifyOnFinish
+            $prevStateSig = $script:lastDeviceStateSig
             Stop-DeviceProbe
-            Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
+            $newSig = Get-DeviceAvailabilitySig -Usb $script:hasUsb -Wifi $false
+            if ($script:hasNet -or $newSig -ne $prevStateSig) {
+                Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
+            }
+            if ($notifyFail) { Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_no_plain') }
         }
         return
     }
     $serials = @(Get-SerialsFromAdbOutput $out)
-    $usbList = @($serials | Where-Object { $_ -notmatch ':\d+$' })
+    $usbList = @($serials | Where-Object { -not (Test-IsWirelessSerial -Serial $_) })
     $hasUsb = ($usbList.Count -gt 0)
-    $script:usbSerial = ''
-    if ($usbList.Count -gt 0) { $script:usbSerial = [string]$usbList[0] }
+    $newUsbSerial = if ($hasUsb) { [string]$usbList[0] } else { '' }
     $wifiOnline = Select-OnlineWirelessSerial -Serials $serials -ConfiguredTcpip $tcpip
     $hasNet = [bool](-not [string]::IsNullOrEmpty($wifiOnline))
-    if ($stage -eq 'devices' -and -not $hasNet -and -not $script:probeDevicesOnly) {
-        $script:hasUsb = $hasUsb
+    if ($stage -in @('devices', 'devices2', 'devices3') -and -not $hasNet) {
+        if ($hasUsb -ne $script:hasUsb -or $newUsbSerial -ne $script:usbSerial) {
+            $script:hasUsb = $hasUsb
+            $script:usbSerial = $newUsbSerial
+            $script:lastDeviceStateSig = Get-DeviceAvailabilitySig -Usb $script:hasUsb -Wifi $script:hasNet
+            Update-DeviceUi
+        }
+    }
+    if ($stage -eq 'devices' -and -not $hasNet -and -not $script:probeDevicesOnly -and -not $script:wifiManualDisconnect) {
         try {
-            $script:probeStage = 'connect'
-            $script:probeProc = Start-AdbAsync ('connect ' + $tcpip)
-            $script:probeStartedAt = [datetime]::UtcNow
+            if ($tcpip) {
+                $script:probeTargetTcpip = $tcpip
+                Start-ProbeAdb 'connect' ('connect ' + $tcpip)
+            } else {
+                Start-ProbeAdb 'mdns' 'mdns services'
+            }
         } catch {
-            $script:probeNotifyOnFinish = $false
+            $notifyFail = [bool]$script:probeNotifyOnFinish
             Stop-DeviceProbe
             Set-FullScreenAvailability -Usb $hasUsb -Wifi $false
+            if ($notifyFail) { Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_no_plain') }
         }
         return
     }
-    if ($stage -eq 'devices2' -and -not $hasNet) {
-        $script:hasUsb = $hasUsb
+    if ($stage -eq 'devices2' -and -not $hasNet -and -not $script:wifiManualDisconnect) {
         try {
-            $script:probeStage = 'mdns'
-            $script:probeProc = Start-AdbAsync 'mdns services'
-            $script:probeStartedAt = [datetime]::UtcNow
+            Start-ProbeAdb 'mdns' 'mdns services'
         } catch {
-            $script:probeNotifyOnFinish = $false
+            $notifyFail = [bool]$script:probeNotifyOnFinish
             Stop-DeviceProbe
             Set-FullScreenAvailability -Usb $hasUsb -Wifi $false
+            if ($notifyFail) { Show-InlineNotice -Kind 'error' -Text (T 'err.wifi_no_plain') }
         }
         return
     }
-    if ($stage -eq 'devices3' -and -not $hasNet -and $script:probeMdnsQueue.Count -gt 0) {
-        $script:hasUsb = $hasUsb
+    if ($stage -eq 'devices3' -and -not $hasNet -and -not $script:wifiManualDisconnect -and $script:probeMdnsQueue.Count -gt 0) {
         $nextCand = [string]$script:probeMdnsQueue[0]
         if ($script:probeMdnsQueue.Count -gt 1) {
             $script:probeMdnsQueue = @($script:probeMdnsQueue[1..($script:probeMdnsQueue.Count - 1)])
@@ -4882,18 +4957,16 @@ $script:probeTimer.Add_Tick({
         }
         $script:probeMdnsCandidate = $nextCand
         try {
-            $script:probeStage = 'connect-mdns'
-            $script:probeProc = Start-AdbAsync ('connect ' + $nextCand)
-            $script:probeStartedAt = [datetime]::UtcNow
+            Start-ProbeAdb 'connect-mdns' ('connect ' + $nextCand)
             return
         } catch {}
     }
+    $script:usbSerial = $newUsbSerial
     $notifyDone = [bool]$script:probeNotifyOnFinish
-    $script:probeNotifyOnFinish = $false
     if ($hasNet) {
         $script:activeWifiSerial = $wifiOnline
         $script:lastWifiError = ''
-        $script:lastProbeTimeoutKey = ''
+        $script:loggedProbeTimeoutKeys = @{}
         if ($stage -eq 'devices3' -and $wifiOnline -eq $script:probeMdnsCandidate) {
             Write-AppLog -Component 'device' -Message ("后台探测通过 mDNS 自动发现并连接无线设备: " + $wifiOnline)
         }
@@ -4973,7 +5046,7 @@ $btnRefresh.Add_MouseDown({
     param($s, $e)
     if ($e.Button -ne [System.Windows.Forms.MouseButtons]::Left) { return }
     if ($s.Tag.Disabled -or $s.Tag.Busy) { return }
-    Start-BackgroundRefresh
+    Start-BackgroundRefresh -UserInitiated
 })
 $sessionList.Add_SelectedIndexChanged({
     if ($script:suppressSessionSelect) { return }
@@ -4992,13 +5065,12 @@ $devWifiRow.Add_MouseDown({
             if ($script:hasUsb -and $script:usbSerial) {
                 Enable-WirelessFromUsb
             } else {
-                $prevTcpip = $tcpip
                 Sync-WindowOptionsFromConfig
                 $script:wifiManualDisconnect = $false
-                $script:lastProbeTimeoutKey = ''
+                $script:loggedProbeTimeoutKeys = @{}
                 $script:probeNotifyOnFinish = $true
                 Show-InlineNotice -Kind 'info' -Text (T 'info.wifi_retrying')
-                if ($script:probeStage -and -not $script:probeDevicesOnly -and $tcpip -eq $prevTcpip) { return }
+                if ($script:probeStage -in @('devices', 'connect') -and -not $script:probeDevicesOnly -and $script:probeTargetTcpip -eq $tcpip) { return }
                 Stop-DeviceProbe
                 $script:probeNotifyOnFinish = $true
                 $script:lastProbeAt = [datetime]::MinValue
@@ -5016,13 +5088,12 @@ $devWifiRow.Add_MouseDown({
     $miUsbToWifi.Add_Click({ Enable-WirelessFromUsb })
     $miRetryWifi = $menu.Items.Add((T 'menu.retry_wifi'))
     $miRetryWifi.Add_Click({
-        $prevTcpip = $tcpip
         Sync-WindowOptionsFromConfig
         $script:wifiManualDisconnect = $false
-        $script:lastProbeTimeoutKey = ''
+        $script:loggedProbeTimeoutKeys = @{}
         $script:probeNotifyOnFinish = $true
         Show-InlineNotice -Kind 'info' -Text (T 'info.wifi_retrying')
-        if ($script:probeStage -and -not $script:probeDevicesOnly -and $tcpip -eq $prevTcpip) { return }
+        if ($script:probeStage -in @('devices', 'connect') -and -not $script:probeDevicesOnly -and $script:probeTargetTcpip -eq $tcpip) { return }
         Stop-DeviceProbe
         $script:probeNotifyOnFinish = $true
         $script:lastProbeAt = [datetime]::MinValue
@@ -5032,10 +5103,11 @@ $devWifiRow.Add_MouseDown({
     $miDiscWifi = $menu.Items.Add((T 'menu.disc_wifi' @($discTarget)))
     $miDiscWifi.Enabled = [bool]$script:hasNet
     $miDiscWifi.Add_Click({
+        $script:wifiManualDisconnect = $true
+        Stop-DeviceProbe
         $targetToDisc = if ($script:activeWifiSerial) { $script:activeWifiSerial } else { $tcpip }
         try { & $adb disconnect $targetToDisc 2>$null | Out-Null } catch {}
         Write-AppLog -Component 'device' -Message ("已断开无线设备: " + $targetToDisc)
-        $script:wifiManualDisconnect = $true
         $script:activeWifiSerial = ''
         $script:lastWifiError = ''
         Set-FullScreenAvailability -Usb $script:hasUsb -Wifi $false
@@ -5117,16 +5189,14 @@ $form.Add_Shown({
         $script:footError = $false
         Update-StatusText $searchBox.Text
     } elseif ($script:allApps.Count -eq 0) {
-        Start-BackgroundRefresh
-    } else {
+        if (-not $script:startHidden) { Start-BackgroundRefresh }
+    } elseif (-not $script:startHidden) {
         # 已有可用缓存仅超过刷新周期时，延迟 6 秒再后台刷新，避免刚打开选择器秒点投屏立刻杀掉刷新进程
         $script:deferredRefreshTimer = New-Object System.Windows.Forms.Timer
         $script:deferredRefreshTimer.Interval = 6000
         $script:deferredRefreshTimer.Add_Tick({
-            $script:deferredRefreshTimer.Stop()
-            try { $script:deferredRefreshTimer.Dispose() } catch {}
-            $script:deferredRefreshTimer = $null
-            if (-not $script:refreshing -and -not (Test-CacheFresh)) {
+            Cancel-DeferredRefresh
+            if (-not $script:refreshing -and -not (Test-CacheFresh) -and (-not $script:wifiManualDisconnect -or $script:hasUsb)) {
                 Start-BackgroundRefresh
             }
         })
@@ -5280,7 +5350,7 @@ $miChooserShow.Add_Click({ Show-ChooserWindow })
 $miOpenConfig.Add_Click({
     if (Test-Path -LiteralPath $configFile) {
         try { Start-Process -FilePath $configFile -ErrorAction Stop } catch {
-            try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $configFile + '"') } catch {}
+            try { Start-Process -FilePath $script:notepadExePath -ArgumentList ('"' + $configFile + '"') } catch {}
         }
     }
 })
@@ -5295,7 +5365,7 @@ $miOpenLog.Add_Click({
     $lf = Join-Path $dataDir 'logs\launcher.log'
     if (Test-Path -LiteralPath $lf) {
         try { Start-Process -FilePath $lf -ErrorAction Stop } catch {
-            try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $lf + '"') } catch {}
+            try { Start-Process -FilePath $script:notepadExePath -ArgumentList ('"' + $lf + '"') } catch {}
         }
     }
 })
@@ -5376,7 +5446,7 @@ $form.Add_FormClosing({
 $form.Add_FormClosed({
     if ($script:timer) { $script:timer.Stop(); $script:timer.Dispose() }
     if ($script:fadeTimer) { $script:fadeTimer.Stop(); $script:fadeTimer.Dispose() }
-    if ($script:deferredRefreshTimer) { $script:deferredRefreshTimer.Stop(); $script:deferredRefreshTimer.Dispose() }
+    Cancel-DeferredRefresh
     if ($script:spinTimer) { $script:spinTimer.Stop(); $script:spinTimer.Dispose() }
     if ($script:sessionTimer) { $script:sessionTimer.Stop(); $script:sessionTimer.Dispose() }
     if ($script:devicePollTimer) { $script:devicePollTimer.Stop(); $script:devicePollTimer.Dispose() }

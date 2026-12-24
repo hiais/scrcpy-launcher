@@ -26,15 +26,13 @@ if (-not (Test-Path -LiteralPath $OutputDir)) {
     New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 }
 
-# 解析 official scrcpy 版本
-[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-if ($ScrcpyVersion -eq 'latest') {
-    Write-Output '正在查询 Genymobile/scrcpy 最新正式版...'
-    $headers = @{ 'User-Agent' = 'scrcpy-launcher-builder' }
-    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Genymobile/scrcpy/releases/latest' -Headers $headers
-    $tag = [string]$rel.tag_name
-    if ($tag -match '^v?(.+)$') { $ScrcpyVersion = $Matches[1] }
+# 固定已审计的官方 scrcpy-win64 SHA256，防止同源 SHA256SUMS.txt 被篡改时静默打包恶意二进制
+$pinnedScrcpyHashes = @{
+    '5.1' = 'c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4'
 }
+
+# 解析官方 scrcpy 版本
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
 if ($ScrcpyVersion -notmatch '^\d+\.\d+(\.\d+)?$') {
     throw "非法 scrcpy 版本号: $ScrcpyVersion"
 }
@@ -90,10 +88,16 @@ try {
     if ($ScrcpyDir) {
         if (-not (Test-Path -LiteralPath $ScrcpyDir)) { throw "指定的 ScrcpyDir 不存在: $ScrcpyDir" }
         Write-Output ("从本地目录复制 scrcpy: " + $ScrcpyDir)
-        Copy-Item -Path (Join-Path $ScrcpyDir '*') -Destination $binScrcpy -Recurse -Force
+        Get-ChildItem -LiteralPath $ScrcpyDir -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $binScrcpy -Recurse -Force
+        }
     } else {
         $zipPath = $ScrcpyZip
         if (-not $zipPath) {
+            if (-not $pinnedScrcpyHashes.ContainsKey($scrcpyVerClean)) {
+                throw ("scrcpy v{0} 未在 build-release.ps1 中固定 SHA256，已拒绝下载（请先审计并更新 \$pinnedScrcpyHashes）" -f $scrcpyVerClean)
+            }
+            $expectedHash = [string]$pinnedScrcpyHashes[$scrcpyVerClean]
             $cacheDir = Join-Path $OutputDir 'cache'
             if (-not (Test-Path -LiteralPath $cacheDir)) { New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null }
             $zipName = "scrcpy-win64-v$scrcpyVerClean.zip"
@@ -111,45 +115,21 @@ try {
             } else {
                 Write-Output ("复用已缓存的官方 scrcpy: " + $zipPath)
             }
-            $sumsName = "SHA256SUMS-v$scrcpyVerClean.txt"
-            $sumsPath = Join-Path $cacheDir $sumsName
-            if (-not (Test-Path -LiteralPath $sumsPath)) {
-                $sumsUrl = "https://github.com/Genymobile/scrcpy/releases/download/v$scrcpyVerClean/SHA256SUMS.txt"
-                Write-Output ("正在下载官方校验文件: " + $sumsUrl)
-                $tmpSums = $sumsPath + '.' + $PID + '.tmp'
-                try {
-                    Invoke-WebRequest -Uri $sumsUrl -OutFile $tmpSums -UseBasicParsing
-                    Move-Item -LiteralPath $tmpSums -Destination $sumsPath -Force
-                } finally {
-                    if (Test-Path -LiteralPath $tmpSums) { Remove-Item -LiteralPath $tmpSums -Force -ErrorAction SilentlyContinue }
-                }
-            }
-            $expectedHash = ''
-            foreach ($line in [System.IO.File]::ReadAllLines($sumsPath, [System.Text.Encoding]::UTF8)) {
-                if ($line -match '(?i)^\s*([0-9a-f]{64})\s+\*?([^\s]+)\s*$') {
-                    if ($Matches[2] -eq $zipName) {
-                        $expectedHash = $Matches[1].ToLower()
-                        break
-                    }
-                }
-            }
-            if (-not $expectedHash) {
-                Remove-Item -LiteralPath $sumsPath -Force -ErrorAction SilentlyContinue
-                throw ("在 SHA256SUMS.txt 中未找到 {0} 的校验值" -f $zipName)
-            }
             $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLower()
             if ($actualHash -ne $expectedHash) {
                 Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
                 throw ("官方 scrcpy SHA256 校验失败: {0} (expected={1}, actual={2})" -f $zipName, $expectedHash, $actualHash)
             }
-            Write-Output ("OK 校验官方 scrcpy SHA256: " + $actualHash)
+            Write-Output ("OK 校验官方 scrcpy 固定 SHA256: " + $actualHash)
         }
         if (-not (Test-Path -LiteralPath $zipPath)) { throw "未找到 scrcpy 压缩包: $zipPath" }
         $extractDir = Join-Path $workTmp 'scrcpy-extract'
         [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)
         $inner = @(Get-ChildItem -LiteralPath $extractDir)
         $srcScrcpyRoot = if ($inner.Count -eq 1 -and $inner[0].PSIsContainer) { $inner[0].FullName } else { $extractDir }
-        Copy-Item -Path (Join-Path $srcScrcpyRoot '*') -Destination $binScrcpy -Recurse -Force
+        Get-ChildItem -LiteralPath $srcScrcpyRoot -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $binScrcpy -Recurse -Force
+        }
     }
 
     if (-not (Test-Path -LiteralPath (Join-Path $binScrcpy 'scrcpy.exe'))) {
@@ -180,6 +160,7 @@ using System.Threading;
 [assembly: AssemblyProduct("scrcpy-launcher")]
 [assembly: AssemblyVersion("$Version.0")]
 [assembly: AssemblyFileVersion("$Version.0")]
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 public static class PortableLauncher {
     [DllImport("user32.dll")]
@@ -194,8 +175,6 @@ public static class PortableLauncher {
             for (int i = 0; i < args.Length; i++) {
                 if (string.Equals(args[i], "-StartHidden", StringComparison.OrdinalIgnoreCase)) {
                     startHidden = true;
-                } else if (!args[i].StartsWith("-") && File.Exists(args[i])) {
-                    chooserPath = args[i];
                 }
             }
         }

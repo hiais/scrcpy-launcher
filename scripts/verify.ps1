@@ -18,7 +18,7 @@ if (-not (Test-Path -LiteralPath $syntaxScript -PathType Leaf)) {
 }
 
 $wfDir = Join-Path $root '.github\workflows'
-$wfFiles = @(Get-ChildItem -LiteralPath $wfDir -Filter '*.yml' -File -ErrorAction SilentlyContinue)
+$wfFiles = @(Get-ChildItem -LiteralPath $wfDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.yml', '.yaml' })
 $unpinned = @()
 foreach ($wf in $wfFiles) {
     $wfLines = [System.IO.File]::ReadAllLines($wf.FullName)

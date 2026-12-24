@@ -12,6 +12,7 @@ New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $code = 1
 
 try {
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
     $zip = Join-Path $dir $zipName
     Invoke-WebRequest -Uri "https://github.com/rhysd/actionlint/releases/download/v$ver/$zipName" -OutFile $zip -UseBasicParsing
     $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()

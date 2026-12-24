@@ -94,6 +94,15 @@ try {
         Assert-Equal 24 $cNeg.RefreshHours '-5 -> 24'
     }
 
+    Test-Case 'ConvertTo-AppConfig 校验 tcpip 格式与端口范围' {
+        Assert-Equal '192.168.1.100:5555' (ConvertTo-AppConfig -Object ('{"tcpip":"192.168.1.100:5555"}' | ConvertFrom-Json)).Tcpip '合法 tcpip 保留'
+        Assert-Equal '' (ConvertTo-AppConfig -Object ('{"tcpip":""}' | ConvertFrom-Json)).Tcpip '空 tcpip 保留为空'
+        Assert-Equal '' (ConvertTo-AppConfig -Object ('{"tcpip":"192.168.1.100:5555 --flag"}' | ConvertFrom-Json)).Tcpip '含空格/参数回退为空'
+        Assert-Equal '' (ConvertTo-AppConfig -Object ('{"tcpip":"-bad:5555"}' | ConvertFrom-Json)).Tcpip '前导横线回退为空'
+        Assert-Equal '' (ConvertTo-AppConfig -Object ('{"tcpip":"192.168.1.100:0"}' | ConvertFrom-Json)).Tcpip '端口 0 回退为空'
+        Assert-Equal '' (ConvertTo-AppConfig -Object ('{"tcpip":"192.168.1.100:70000"}' | ConvertFrom-Json)).Tcpip '超范围端口回退为空'
+    }
+
     Test-Case 'Get-AppConfig 文件不存在' {
         $c = Get-AppConfig -Path (Join-Path $tmpRoot 'nope.json')
         Assert-True (-not $c.Loaded) 'Loaded'
@@ -246,6 +255,12 @@ try {
         Assert-Throws { Build-SingleAppArgs -Serial 'ABC' -Package 'bad pkg' -Title 'x' } '包名含空格'
         Assert-Throws { Build-SingleAppArgs -Serial 'A B' -Package 'com.a.b' -Title 'x' } '序列号含空格'
         Assert-Throws { Build-SingleAppArgs -Serial 'ABC' -Package 'com.a.b;rm' -Title 'x' } '包名非法字符'
+        Assert-Throws { Build-SingleAppArgs -Serial 'DEV\' -Package 'com.a.b' -Title 'x' } '序列号尾随反斜杠'
+        Assert-Throws { Build-SingleAppArgs -Serial 'DEV\1' -Package 'com.a.b' -Title 'x' } '序列号含反斜杠'
+        Assert-Throws { Build-SingleAppArgs -Serial 'DEV"1' -Package 'com.a.b' -Title 'x' } '序列号含引号'
+        Assert-Throws { Build-SingleAppArgs -Serial '-flag' -Package 'com.a.b' -Title 'x' } '序列号前导横线'
+        Assert-Throws { Build-FullScreenArgs -Mode 'usb' -Serial 'DEV\' } '整屏 USB 序列号含反斜杠'
+        Assert-True (Test-ValidSerial -Serial 'adb-PHONE-123._adb-tls-connect._tcp') 'openscreen 序列号合法'
     }
 
     Test-Case 'Build-SingleAppArgs 标题清洗与空标题回退' {
@@ -253,6 +268,9 @@ try {
         Assert-True ($args1 -like '*--window-title="ABC"') '去引号换行'
         $args2 = @(Build-SingleAppArgs -Serial 'ABC' -Package 'com.a.b' -Title '') -join ' '
         Assert-True ($args2 -like '*--window-title="com.a.b"') '空标题回退包名'
+        Assert-Equal 'a\b' (Get-CleanTitle -Title 'a\b\\') '保留内部反斜杠并去除尾随反斜杠'
+        $args3 = @(Build-SingleAppArgs -Serial 'ABC' -Package 'com.a.b' -Title '\\') -join ' '
+        Assert-True ($args3 -like '*--window-title="com.a.b"') '纯尾随反斜杠标题回退包名'
     }
 
     Test-Case 'Build-FullScreenArgs USB 普通/置顶/精简' {
@@ -278,13 +296,19 @@ try {
         Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 8M -m 1280 --video-codec=h265 --video-buffer=50 --audio-buffer=100 --window-title="手机投屏 无线"' $wifiH265 'Wi-Fi h265 + 50ms 缓冲'
         $wifiHighBuf = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip '192.168.1.100:5555' -VideoCodec 'h265' -WifiVideoBuffer 180) -join ' '
         Assert-Equal '--tcpip=192.168.1.100:5555 --max-fps=30 -b 8M -m 1280 --video-codec=h265 --video-buffer=180 --audio-buffer=180 --window-title="手机投屏 无线"' $wifiHighBuf 'Wi-Fi 180ms 缓冲对齐音频'
+        $wifiMdns = @(Build-FullScreenArgs -Mode 'wifi' -Tcpip 'adb-PHONE-123._adb-tls-connect._tcp' -WifiVideoBuffer 180) -join ' '
+        Assert-True ($wifiMdns -like '-s "adb-PHONE-123._adb-tls-connect._tcp" *--video-buffer=180 --audio-buffer=180*') 'openscreen 无线序列号使用 -s 并对齐缓冲'
         Assert-Throws { Build-FullScreenArgs -Mode 'wifi' -Tcpip 'bad ip' } '非法 tcpip'
     }
 
     Test-Case 'Test-IsWirelessSerial 与 Parse-WlanIpFromAddrOutput' {
         Assert-True (Test-IsWirelessSerial -Serial '192.168.1.100:5555') 'IP:端口 识别为无线'
+        Assert-True (Test-IsWirelessSerial -Serial 'adb-PHONE-123._adb-tls-connect._tcp') 'openscreen TLS 序列号识别为无线'
+        Assert-True (Test-IsWirelessSerial -Serial 'adb-PHONE-123._adb._tcp.') 'openscreen TCP 序列号识别为无线'
         Assert-True (-not (Test-IsWirelessSerial -Serial 'ABC12345')) 'USB 序列号非无线'
         Assert-True (-not (Test-IsWirelessSerial -Serial '')) '空串非无线'
+        $mdnsApp = @(Build-SingleAppArgs -Serial 'adb-PHONE-123._adb-tls-connect._tcp' -Package 'com.a.b' -Title 'A' -WifiVideoBuffer 180) -join ' '
+        Assert-True ($mdnsApp -like '*--video-buffer=180 --audio-buffer=180*') 'openscreen 单应用启用无线视频/音频缓冲'
 
         $wlanSample = @(
             '35: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP',
@@ -413,6 +437,11 @@ try {
         $badTitle = [pscustomobject]@{ pid = 1; startTicks = [long]0; kind = 'single'; package = 'com.a.b'; title = "a`"b"; serial = 'ABC' }
         Assert-Equal 'bad title' (Test-SessionRecord -Record $badTitle).Reason 'title'
         $badSerial = [pscustomobject]@{ pid = 1; startTicks = [long]0; kind = 'single'; package = 'com.a.b'; title = 'Ok'; serial = 'a b' }
+        Assert-Equal 'bad serial' (Test-SessionRecord -Record $badSerial).Reason 'serial space'
+        $badSerialSlash = [pscustomobject]@{ pid = 1; startTicks = [long]0; kind = 'single'; package = 'com.a.b'; title = 'Ok'; serial = 'DEV\' }
+        Assert-Equal 'bad serial' (Test-SessionRecord -Record $badSerialSlash).Reason 'serial backslash'
+        $badSerialDash = [pscustomobject]@{ pid = 1; startTicks = [long]0; kind = 'single'; package = 'com.a.b'; title = 'Ok'; serial = '-opt' }
+        Assert-Equal 'bad serial' (Test-SessionRecord -Record $badSerialDash).Reason 'serial leading dash'
         Assert-Equal 'bad serial' (Test-SessionRecord -Record $badSerial).Reason 'serial'
         $badAudio = [pscustomobject]@{ pid = 1; startTicks = [long]0; kind = 'single'; package = 'com.a.b'; title = 'Ok'; serial = 'ABC'; audio = 'yes' }
         Assert-Equal 'bad audio' (Test-SessionRecord -Record $badAudio).Reason 'audio 类型'
@@ -598,12 +627,17 @@ for ($i = 1; $i -le $Count; $i++) {
             "DEAD0001`toffline",
             "UNAUTH01`tunauthorized",
             "FAKE0001`tdevice_extra",
+            "DEV\`tdevice",
+            "DEV`"`tdevice",
+            "--flag`tdevice",
+            "adb-PHONE-123._adb-tls-connect._tcp`tdevice",
             "ABC12345`tdevice"
         ) -join "`r`n"
         $s1 = @(Parse-AdbDevicesOutput -Output $text)
-        Assert-Equal 2 $s1.Count '字符串输入只保留去重后的在线设备'
+        Assert-Equal 3 $s1.Count '字符串输入过滤非法序列号并保留去重后的在线设备'
         Assert-Equal 'ABC12345' $s1[0] '首个 USB 序列号'
         Assert-Equal '192.168.1.100:5555' $s1[1] '无线序列号'
+        Assert-Equal 'adb-PHONE-123._adb-tls-connect._tcp' $s1[2] 'openscreen mDNS 序列号'
 
         $s2 = @(Parse-AdbDevicesOutput -Output @('List of devices attached', "192.168.1.100:5555`tdevice"))
         Assert-Equal 1 $s2.Count '数组输入单设备'
@@ -651,21 +685,36 @@ for ($i = 1; $i -le $Count; $i++) {
         Assert-True ($a2 -contains '--tcpip=192.168.1.100:41157') '支持 mDNS 动态端口无线整屏'
     }
 
-    Test-Case 'Parse-AdbMdnsServices 解析并按同 IP 与 TLS 优先排序' {
+    Test-Case 'Test-PrivateLanIPv4 与 Parse-AdbMdnsServices 安全过滤与排序' {
+        Assert-True (Test-PrivateLanIPv4 -Ip '10.0.0.1') '10/8 私网合法'
+        Assert-True (Test-PrivateLanIPv4 -Ip '172.16.5.4') '172.16/12 私网合法'
+        Assert-True (Test-PrivateLanIPv4 -Ip '192.168.1.100') '192.168/16 私网合法'
+        Assert-True (Test-PrivateLanIPv4 -Ip '169.254.1.2') '169.254/16 链路本地合法'
+        Assert-True (-not (Test-PrivateLanIPv4 -Ip '8.8.8.8')) '公网 IP 拒绝'
+        Assert-True (-not (Test-PrivateLanIPv4 -Ip '127.0.0.1')) '回环拒绝'
+        Assert-True (-not (Test-PrivateLanIPv4 -Ip '172.32.0.1')) '172.32 非私网拒绝'
+
         $mdnsText = @(
             'List of discovered mdns services',
             "adb-OTHER-111`t_adb-tls-connect._tcp`t192.168.1.88:39999",
+            "adb-ROGUE-000`t_adb._tcp`t192.168.1.99:5555",
+            "adb-PUBLIC-001`t_adb-tls-connect._tcp`t8.8.8.8:41157",
+            "adb-PORT0-002`t_adb-tls-connect._tcp`t192.168.1.88:0",
+            "adb-PORTBIG-003`t_adb-tls-connect._tcp`t192.168.1.88:70000",
             "adb-PHONE-222`t_adb._tcp`t192.168.1.100:5555",
             "adb-PHONE-222`t_adb-tls-connect._tcp`t192.168.1.100:41157",
             "adb-LOCAL-333`t_adb-tls-connect._tcp`t127.0.0.1:41158",
             "adb-PHONE-222`t_adb-tls-connect._tcp`t192.168.1.100:41157"
         ) -join "`r`n"
         $res = @(Parse-AdbMdnsServices -Output $mdnsText -PreferredTcpip '192.168.1.100:5555')
-        Assert-Equal 3 $res.Count '去重并过滤回环后剩 3 条'
+        Assert-Equal 3 $res.Count '过滤未配置明文 _adb._tcp、公网 IP、非法端口、回环并去重后剩 3 条'
         Assert-Equal '192.168.1.100:41157' $res[0].Address '同 IP 且 TLS 服务排第一'
         Assert-True $res[0].IsTls '首条为 TLS'
         Assert-Equal '192.168.1.100:5555' $res[1].Address '同 IP 普通 tcpip 排第二'
         Assert-Equal '192.168.1.88:39999' $res[2].Address '其它 IP 的 TLS 排第三'
+
+        $resNoPref = @(Parse-AdbMdnsServices -Output $mdnsText -PreferredTcpip '')
+        Assert-Equal 2 $resNoPref.Count '无 PreferredTcpip 时仅保留私网 TLS 服务'
         Assert-Equal 0 @(Parse-AdbMdnsServices -Output '').Count '空输入返回空数组'
     }
 

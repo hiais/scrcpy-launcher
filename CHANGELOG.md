@@ -2,6 +2,19 @@
 
 格式参考 Keep a Changelog；仓库根目录 `VERSION` 为当前版本号。发布流程：更新 `VERSION` → 在下方新建同名标题 `## [x.y.z] - YYYY-MM-DD` → 提交后打 `vX.Y.Z` tag。`scripts\verify.ps1` 会校验两者一致。
 
+## [未发布]
+
+### 安全
+- 序列号与标题参数注入防护：新增 `Test-ValidSerial` 白名单（`^[A-Za-z0-9._:@-]+$`，禁前导 `-`），同步应用于 `Assert-ValidSerial`、`Parse-AdbDevicesOutput`、`Test-SessionRecord` 与 `ConvertTo-AppConfig`（`tcpip` 同步校验 `1-65535` 端口）；`Get-CleanTitle` 去除尾随 `\` 防止 Windows CRT 引号转义注入，并同步应用于会话记录标题。
+- 无线 mDNS 自动发现安全门禁：新增 `Test-PrivateLanIPv4`，`Parse-AdbMdnsServices` 仅接受私网/链路本地 IPv4 与 `1-65535` 端口，并禁止在公共/未配置局域网自动发现并连接未加密的 `_adb._tcp` 服务（仅自动连接 TLS 双向配对的 `_adb-tls-connect._tcp`，或 IP 匹配已配置 `tcpip` 的地址）。
+- 发布供应链与启动器加固：`scripts/build-release.ps1` 固定已审计的官方 `scrcpy` SHA256 表并移除未固定的 `latest` 自动拉取（CI/本地未固定版本 fail-closed），复制改用 `-LiteralPath`；`PortableLauncher`（`scrcpy-launcher.exe`）与 `LauncherShim` 不再接受任意外部 `.ps1` 路径参数；全部内嵌 C# 与启动器补齐 `DefaultDllImportSearchPaths(System32)`，提权运行跳过 `%LOCALAPPDATA%` 缓存 DLL/shim；`install-shortcuts.cmd` 与 `app-chooser.ps1` 改用 System32 绝对路径且 `Unblock-File` 仅作用于项目已知目录与文件；`scripts/verify.ps1` 同步校验 `.yaml` 工作流，`scripts/run-actionlint.ps1` 显式启用 TLS 1.2。
+
+### 修复
+- 修复无线探测多阶段期间 USB 状态与按钮脱节的问题：在 `devices`/`devices2`/`devices3` 阶段检测到 USB 插拔变化后立即刷新 UI，避免点“重连”误触发开启无线 5555。
+- 修复无线自动重连 5 秒退避冷却失效、默认空 `tcpip` 每轮执行非法 `adb connect ` 以及清空 `tcpip` 配置不生效的问题：冷却时间戳改为完整探测结束/失败时更新；`tcpip` 为空时直接进入 `mdns` 发现；`Sync-WindowOptionsFromConfig` 同步接受空 `tcpip`。
+- 修复手动“断开无线”被延迟刷新或在途探测打穿的问题：断开前先 `Stop-DeviceProbe`；延迟刷新不在 `-StartHidden` 或手动断开无线（且无 USB）时启动，且在启动投屏/手动刷新时自动取消；仅手动点击刷新才清除手动断开状态。
+- 修复 `Enable-WirelessFromUsb` 模态弹窗期间后台轮询误覆写无线状态、误置 `$script:enablingWifi`（移除 `Invoke-Reconnect` 多余清理行）以及 `Start-AdbAsync` 同步 `ReadToEnd()` 在 >4KB 输出时的管道死锁风险（改为 `ReadToEndAsync()`）；超时去重改为按键集合记录，避免多阶段乒乓刷屏；`Test-IsWirelessSerial` 与 `Build-FullScreenArgs` 兼容新版 ADB openscreen mDNS 无线序列号。
+
 ## [0.5.3] - 2026-12-24
 
 ### 变更

@@ -66,8 +66,10 @@ if (-not (Test-Path -LiteralPath $shortcutIcon)) {
 }
 
 # 用系统自带 .NET 编译器按源码哈希生成极简 winexe 启动器（不入仓库、零外部依赖）：
+# 目标脚本路径在编译期固化进常量，避免沦为任意 .ps1 代理执行入口；
 # 已有常驻实例时直接 EventWaitHandle.Set()（~30ms 唤醒，绕开 wscript + powershell 启动开销），
 # 无常驻实例时再拉起隐藏 powershell 执行 app-chooser.ps1。
+$chooserCs = $chooser.Replace('"', '""')
 $shimSource = @"
 using System;
 using System.Diagnostics;
@@ -75,18 +77,22 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 public static class LauncherShim {
+    private const string ChooserPath = @"$chooserCs";
+
     [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(uint dwProcessId);
 
     [STAThread]
     public static int Main(string[] args) {
-        if (args == null || args.Length == 0) return 1;
-        string chooserPath = args[0];
         bool startHidden = false;
-        for (int i = 1; i < args.Length; i++) {
-            if (string.Equals(args[i], "-StartHidden", StringComparison.OrdinalIgnoreCase)) {
-                startHidden = true;
+        if (args != null) {
+            for (int i = 0; i < args.Length; i++) {
+                if (string.Equals(args[i], "-StartHidden", StringComparison.OrdinalIgnoreCase)) {
+                    startHidden = true;
+                }
             }
         }
         try {
@@ -100,19 +106,19 @@ public static class LauncherShim {
         } catch (WaitHandleCannotBeOpenedException) {
         } catch {
         }
-        if (!File.Exists(chooserPath)) return 1;
+        if (!File.Exists(ChooserPath)) return 1;
         string psExe = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System),
             @"WindowsPowerShell\v1.0\powershell.exe"
         );
-        string psArgs = "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + chooserPath + "\"";
+        string psArgs = "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ChooserPath + "\"";
         if (startHidden) psArgs += " -StartHidden";
         ProcessStartInfo psi = new ProcessStartInfo();
         psi.FileName = psExe;
         psi.Arguments = psArgs;
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
-        psi.WorkingDirectory = Path.GetDirectoryName(Path.GetDirectoryName(chooserPath));
+        psi.WorkingDirectory = Path.GetDirectoryName(Path.GetDirectoryName(ChooserPath));
         try {
             Process.Start(psi);
             return 0;
@@ -123,10 +129,16 @@ public static class LauncherShim {
 }
 "@
 
+$isElevated = $false
+try {
+    $wp = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
+    $isElevated = $wp.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+} catch {}
+
 $usePortableExe = Test-Path -LiteralPath $portableExe
 $useShim = $false
 $shimExe = $null
-if (-not $usePortableExe) {
+if (-not $usePortableExe -and -not $isElevated) {
     try {
         if (-not (Test-Path -LiteralPath $binCacheDir)) { New-Item -ItemType Directory -Path $binCacheDir -Force | Out-Null }
         $shaShim = [System.Security.Cryptography.SHA1]::Create()
@@ -136,18 +148,16 @@ if (-not $usePortableExe) {
             $shaShim.Dispose()
         }
         $shimExe = Join-Path $binCacheDir ("launcher-shim-$shimHash.exe")
-        if (-not (Test-Path -LiteralPath $shimExe)) {
-            $tmpShim = Join-Path $binCacheDir ("launcher-shim-$shimHash-$PID.exe")
-            try {
-                Add-Type -TypeDefinition $shimSource -ReferencedAssemblies @('System.dll') -OutputAssembly $tmpShim -OutputType WindowsApplication -ErrorAction Stop
-                Move-Item -LiteralPath $tmpShim -Destination $shimExe -Force -ErrorAction Stop
-            } finally {
-                if (Test-Path -LiteralPath $tmpShim) { Remove-Item -LiteralPath $tmpShim -Force -ErrorAction SilentlyContinue }
-            }
-            Get-ChildItem -LiteralPath $binCacheDir -Filter 'launcher-shim-*.exe' -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -ne $shimExe } |
-                Remove-Item -Force -ErrorAction SilentlyContinue
+        $tmpShim = Join-Path $binCacheDir ("launcher-shim-$shimHash-$PID.exe")
+        try {
+            Add-Type -TypeDefinition $shimSource -ReferencedAssemblies @('System.dll') -OutputAssembly $tmpShim -OutputType WindowsApplication -ErrorAction Stop
+            Move-Item -LiteralPath $tmpShim -Destination $shimExe -Force -ErrorAction Stop
+        } finally {
+            if (Test-Path -LiteralPath $tmpShim) { Remove-Item -LiteralPath $tmpShim -Force -ErrorAction SilentlyContinue }
         }
+        Get-ChildItem -LiteralPath $binCacheDir -Filter 'launcher-shim-*.exe' -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -ne $shimExe } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $shimExe) { $useShim = $true }
     } catch {
         Write-Output ('WARN shim build failed, fallback to launch.vbs: ' + $_.Exception.Message)
@@ -160,8 +170,8 @@ if ($usePortableExe) {
     $launchArgsTray = '-StartHidden'
 } elseif ($useShim) {
     $launchTarget = $shimExe
-    $launchArgsMain = '"' + $chooser + '"'
-    $launchArgsTray = '"' + $chooser + '" -StartHidden'
+    $launchArgsMain = ''
+    $launchArgsTray = '-StartHidden'
 } else {
     $launchTarget = $wscriptExe
     $launchArgsMain = '"' + $launcherVbs + '"'
@@ -218,6 +228,7 @@ try {
         Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 public static class ShellNotify {
     [DllImport("shell32.dll")]
     public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);

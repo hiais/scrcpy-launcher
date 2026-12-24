@@ -131,7 +131,15 @@ function ConvertTo-AppConfig {
     }
     if ($Object.scrcpy) { $conf.Scrcpy = [string]$Object.scrcpy }
     if ($Object.adb) { $conf.Adb = [string]$Object.adb }
-    if ($Object.tcpip) { $conf.Tcpip = [string]$Object.tcpip }
+    if ($null -ne $Object.tcpip) {
+        $tRaw = ([string]$Object.tcpip).Trim()
+        if ($tRaw -and (Test-ValidSerial -Serial $tRaw) -and $tRaw -match '^[^:\s]+:(\d+)$') {
+            try {
+                $tPort = [int]$Matches[1]
+                if ($tPort -ge 1 -and $tPort -le 65535) { $conf.Tcpip = $tRaw }
+            } catch {}
+        }
+    }
     $pinned = @()
     if ($null -ne $Object.pinned) {
         foreach ($pp in @($Object.pinned)) {
@@ -401,8 +409,13 @@ function Set-TcpipInConfig {
         [Parameter(Mandatory = $true)][string]$Tcpip
     )
     Assert-ValidSerial -Serial $Tcpip -Label '无线地址'
-    if ($Tcpip -notmatch '^[^\s":]+:\d+$') {
+    if ($Tcpip -notmatch '^[^\s":]+:(\d+)$') {
         throw "无线地址格式不合法（需为 IP:端口）: [$Tcpip]"
+    }
+    $tcpipPort = 0
+    try { $tcpipPort = [int]$Matches[1] } catch { $tcpipPort = 0 }
+    if ($tcpipPort -lt 1 -or $tcpipPort -gt 65535) {
+        throw "无线地址端口不合法（需为 1-65535）: [$Tcpip]"
     }
     Invoke-WithNamedMutex -Name 'scrcpy-launcher-config' -Body {
         $raw = [System.IO.File]::ReadAllText($ConfigFile, [System.Text.Encoding]::UTF8)
@@ -858,12 +871,19 @@ function Build-WindowArgs {
 function Get-CleanTitle {
     param([string]$Title)
     if ($null -eq $Title) { return '' }
-    return ($Title -replace '[\r\n"]', '')
+    return (($Title -replace '[\r\n"]', '').TrimEnd('\'))
+}
+
+function Test-ValidSerial {
+    param([string]$Serial)
+    if (-not $Serial) { return $false }
+    if ($Serial.StartsWith('-')) { return $false }
+    return ($Serial -match '^[A-Za-z0-9._:@-]+$')
 }
 
 function Assert-ValidSerial {
     param([string]$Serial, [string]$Label = '序列号')
-    if (-not $Serial -or $Serial -match '[\s"\r\n]') {
+    if (-not (Test-ValidSerial -Serial $Serial)) {
         throw "${Label}不合法: [$Serial]"
     }
 }
@@ -871,7 +891,21 @@ function Assert-ValidSerial {
 function Test-IsWirelessSerial {
     param([string]$Serial = '')
     if (-not $Serial) { return $false }
-    return ($Serial -match ':\d+$')
+    return ($Serial -match ':\d+$' -or $Serial -match '\._adb(?:-tls-connect)?\._tcp\.?$')
+}
+
+function Test-PrivateLanIPv4 {
+    param([string]$Ip = '')
+    if (-not $Ip) { return $false }
+    $parsed = $null
+    if (-not [System.Net.IPAddress]::TryParse($Ip, [ref]$parsed)) { return $false }
+    if ($parsed.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) { return $false }
+    $b = $parsed.GetAddressBytes()
+    if ($b[0] -eq 10) { return $true }
+    if ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) { return $true }
+    if ($b[0] -eq 192 -and $b[1] -eq 168) { return $true }
+    if ($b[0] -eq 169 -and $b[1] -eq 254) { return $true }
+    return $false
 }
 
 function Parse-WlanIpFromAddrOutput {
@@ -901,18 +935,22 @@ function Parse-AdbMdnsServices {
     $seen = @{}
     $items = @()
     foreach ($line in ($Output -split "`r?`n")) {
-        if ($line -match '^\s*(\S+)\s+(_adb(?:-tls-connect)?\._tcp)\s+(\d{1,3}(?:\.\d{1,3}){3}:\d+)\s*$') {
+        if ($line -match '^\s*(\S+)\s+(_adb(?:-tls-connect)?\._tcp)\s+(\d{1,3}(?:\.\d{1,3}){3}):(\d+)\s*$') {
             $name = $Matches[1]
             $svcType = $Matches[2]
-            $addr = $Matches[3]
-            if ($addr -like '127.*' -or $addr -like '0.0.0.0:*') { continue }
-            $ipPart = ($addr -split ':')[0]
-            $parsed = $null
-            if (-not [System.Net.IPAddress]::TryParse($ipPart, [ref]$parsed)) { continue }
+            $ipPart = $Matches[3]
+            $portStr = $Matches[4]
+            $portNum = 0
+            try { $portNum = [int]$portStr } catch { continue }
+            if ($portNum -lt 1 -or $portNum -gt 65535) { continue }
+            if (-not (Test-PrivateLanIPv4 -Ip $ipPart)) { continue }
+            $addr = ('{0}:{1}' -f $ipPart, $portNum)
             if ($seen.ContainsKey($addr)) { continue }
-            $seen[$addr] = $true
             $isTls = ($svcType -eq '_adb-tls-connect._tcp')
             $sameIp = ($prefIp -and ($ipPart -eq $prefIp))
+            # 安全门禁：仅自动发现 TLS 双向配对服务，或 IP 匹配用户已配置 tcpip 的明文 _adb._tcp
+            if (-not $isTls -and -not $sameIp) { continue }
+            $seen[$addr] = $true
             $rank = 0
             if ($sameIp) { $rank += 2 }
             if ($isTls) { $rank += 1 }
@@ -1034,11 +1072,12 @@ function Build-FullScreenArgs {
         Assert-ValidSerial -Serial $Tcpip -Label '无线地址'
         $wifiTitle = Get-CleanTitle -Title $WindowTitle
         if (-not $wifiTitle) { $wifiTitle = '手机投屏 无线' }
+        $connArgs = @(if ($Tcpip -match ':\d+$') { "--tcpip=$Tcpip" } else { '-s'; ('"{0}"' -f $Tcpip) })
         if ($CompactMode) {
-            $a = @("--tcpip=$Tcpip", ('--max-fps=' + $compactFps), '-b', '4M', '-m', '1024') + $codecArgs + $wifiBufArgs + $audioArgs + $screenArgs + @('--window-title="' + $wifiTitle + '"')
+            $a = $connArgs + @(('--max-fps=' + $compactFps), '-b', '4M', '-m', '1024') + $codecArgs + $wifiBufArgs + $audioArgs + $screenArgs + @('--window-title="' + $wifiTitle + '"')
         } else {
             $wifiFps = if ($hasCustomFps) { $MaxFps } else { 30 }
-            $a = @("--tcpip=$Tcpip", ('--max-fps=' + $wifiFps), '-b', '8M', '-m', '1280') + $codecArgs + $wifiBufArgs + $audioArgs + $screenArgs + @('--window-title="' + $wifiTitle + '"')
+            $a = $connArgs + @(('--max-fps=' + $wifiFps), '-b', '8M', '-m', '1280') + $codecArgs + $wifiBufArgs + $audioArgs + $screenArgs + @('--window-title="' + $wifiTitle + '"')
         }
     }
     $a += @(Build-WindowArgs -AlwaysOnTop $AlwaysOnTop -CompactMode $CompactMode)
@@ -1241,7 +1280,7 @@ function Test-SessionRecord {
         $title = [string]$Record.title
         if ($title -match '[\r\n"]') { throw 'bad title' }
         $serial = [string]$Record.serial
-        if ($serial -and $serial -match '[\s"\r\n]') { throw 'bad serial' }
+        if ($serial -and -not (Test-ValidSerial -Serial $serial)) { throw 'bad serial' }
         $startTicks = [int64]0
         if ($null -ne $Record.startTicks) { $startTicks = [int64]$Record.startTicks }
         $audio = $true
@@ -1387,6 +1426,7 @@ function Parse-AdbDevicesOutput {
     foreach ($line in $lines) {
         if ($line -match '^\s*(\S+)\s+device(\s|$)') {
             $serial = $Matches[1]
+            if (-not (Test-ValidSerial -Serial $serial)) { continue }
             if ($result -notcontains $serial) { $result += $serial }
         }
     }
